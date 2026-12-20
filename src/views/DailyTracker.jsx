@@ -70,6 +70,12 @@ export default function DailyTracker() {
   const [showAddForm, setShowAddForm] = useState(false);
   const [newSubject, setNewSubject] = useState(subjects[0]?.code || 'PH-101');
   const [newTitle, setNewTitle] = useState('');
+
+  useEffect(() => {
+    if (subjects.length > 0 && !subjects.some((s) => s.code === newSubject)) {
+      setNewSubject(subjects[0].code);
+    }
+  }, [subjects, newSubject]);
   const [newTime, setNewTime] = useState('8:45–9:45 PM');
 
   const [optimizing, setOptimizing] = useState(false);

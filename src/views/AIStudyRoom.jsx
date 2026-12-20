@@ -22,6 +22,8 @@ import {
   FileUp,
   Mic,
   MicOff,
+  Volume2,
+  VolumeX,
   Printer,
   Download,
   Trash2,
@@ -254,6 +256,162 @@ function SubjectSwitchBanner({ suggestedCode, subjectName, onSwitch }) {
   );
 }
 
+/* -------------------- Browser-Native AI Read-Aloud (Web Speech Synthesis) -------------------- */
+function stripMarkdownForSpeech(raw = '') {
+  return String(raw || '')
+    .replace(/```[\s\S]*?```/g, ' ')
+    .replace(/`([^`]+)`/g, '$1')
+    .replace(/\[([^\]]+)\]\([^)]+\)/g, '$1')
+    .replace(/^\s{0,3}#{1,6}\s+/gm, '')
+    .replace(/^\s*[-*•]\s+/gm, '')
+    .replace(/(\*\*|__|\*|_)/g, '')
+    .replace(/\[Source:[^\]]+\]/gi, '')
+    .replace(/\s*\n+\s*/g, '. ')
+    .replace(/\s{2,}/g, ' ')
+    .replace(/\.{2,}/g, '.')
+    .trim();
+}
+
+function buildExplanationSpeechText(data) {
+  if (!data) return '';
+  const parts = [data.title, data.summary];
+  if (Array.isArray(data.sections)) {
+    data.sections.forEach((sec) => {
+      if (sec?.heading) parts.push(sec.heading);
+      if (sec?.body) parts.push(sec.body);
+    });
+  }
+  if (data.examTip) {
+    parts.push(`Exam Tip: ${data.examTip}`);
+  }
+  return parts.filter(Boolean).join('. ');
+}
+
+function pickPreferredVoice(voices, preferHindi = false) {
+  if (!Array.isArray(voices) || voices.length === 0) return null;
+  const norm = (v) => (v?.lang || '').toLowerCase();
+  const isNatural = (v) => /natural|neural|google|microsoft/i.test(v?.name || '');
+
+  const matchByLang = (prefix) => {
+    const matches = voices.filter((v) => norm(v).startsWith(prefix));
+    if (matches.length === 0) return null;
+    return matches.find(isNatural) || matches[0];
+  };
+
+  if (preferHindi) {
+    return matchByLang('hi-in') || matchByLang('en-in') || voices.find((v) => v.default) || voices[0];
+  }
+  return matchByLang('en-in') || matchByLang('hi-in') || voices.find((v) => v.default) || voices[0];
+}
+
+function useSpeechOutput() {
+  const supported =
+    typeof window !== 'undefined' &&
+    'speechSynthesis' in window &&
+    typeof window.SpeechSynthesisUtterance !== 'undefined';
+
+  const [speakingId, setSpeakingId] = useState(null);
+  const [voices, setVoices] = useState([]);
+  const activeUtteranceRef = useRef(null);
+
+  useEffect(() => {
+    if (!supported) return undefined;
+    const synth = window.speechSynthesis;
+
+    function syncVoices() {
+      try {
+        setVoices(synth.getVoices() || []);
+      } catch {
+        setVoices([]);
+      }
+    }
+
+    syncVoices();
+    synth.addEventListener?.('voiceschanged', syncVoices);
+    return () => {
+      synth.removeEventListener?.('voiceschanged', syncVoices);
+      activeUtteranceRef.current = null;
+      try {
+        synth.cancel();
+      } catch {
+        // Ignore cancellation errors on unmount
+      }
+    };
+  }, [supported]);
+
+  const stopSpeaking = useCallback(() => {
+    activeUtteranceRef.current = null;
+    if (supported) {
+      try {
+        window.speechSynthesis.cancel();
+      } catch {
+        // Ignore cancellation errors
+      }
+    }
+    setSpeakingId(null);
+  }, [supported]);
+
+  const toggleSpeak = useCallback(
+    (id, rawText) => {
+      if (!supported) return;
+      if (speakingId === id) {
+        stopSpeaking();
+        return;
+      }
+
+      const cleaned = stripMarkdownForSpeech(rawText);
+      if (!cleaned) return;
+
+      const synth = window.speechSynthesis;
+      activeUtteranceRef.current = null;
+      try {
+        synth.cancel();
+      } catch {
+        // Ignore cancellation errors
+      }
+
+      const hasDevanagari = /[\u0900-\u097F]/.test(cleaned);
+      const availVoices = voices.length > 0 ? voices : synth.getVoices?.() || [];
+      const chosenVoice = pickPreferredVoice(availVoices, hasDevanagari);
+
+      const utterance = new window.SpeechSynthesisUtterance(cleaned);
+      if (chosenVoice) {
+        utterance.voice = chosenVoice;
+        utterance.lang = hasDevanagari ? 'hi-IN' : chosenVoice.lang || 'en-IN';
+      } else {
+        utterance.lang = hasDevanagari ? 'hi-IN' : 'en-IN';
+      }
+      utterance.rate = 1.02;
+      utterance.pitch = 1.0;
+
+      utterance.onend = () => {
+        if (activeUtteranceRef.current === utterance) {
+          activeUtteranceRef.current = null;
+          setSpeakingId(null);
+        }
+      };
+      utterance.onerror = () => {
+        if (activeUtteranceRef.current === utterance) {
+          activeUtteranceRef.current = null;
+          setSpeakingId(null);
+        }
+      };
+
+      activeUtteranceRef.current = utterance;
+      setSpeakingId(id);
+      try {
+        synth.speak(utterance);
+      } catch {
+        activeUtteranceRef.current = null;
+        setSpeakingId(null);
+      }
+    },
+    [supported, speakingId, stopSpeaking, voices]
+  );
+
+  return { supported, speakingId, toggleSpeak, stopSpeaking };
+}
+
 /* -------------------- Sub-Card: Borderless Conversational AI Flow -------------------- */
 function ChatReplyBubble({
   text,
@@ -263,6 +421,9 @@ function ChatReplyBubble({
   switchPrompt = null,
   animate = false,
   onStreamComplete,
+  speechSupported = false,
+  isSpeaking = false,
+  onToggleSpeak,
 }) {
   const { displayedText, isStreaming, finishNow } = useStreamedText(text, animate, onStreamComplete);
   const [copied, setCopied] = useState(false);
@@ -328,6 +489,30 @@ function ChatReplyBubble({
               )}
             </button>
 
+            {speechSupported && (
+              <button
+                type="button"
+                onClick={onToggleSpeak}
+                title={isSpeaking ? 'Stop reading aloud' : 'Listen aloud'}
+                aria-label={isSpeaking ? 'Stop reading aloud' : 'Listen aloud'}
+                aria-pressed={isSpeaking}
+                className={`inline-flex h-7 items-center gap-1 rounded-md px-1.5 text-[11.5px] transition-colors ${
+                  isSpeaking
+                    ? 'bg-[var(--accent-soft)] text-[var(--accent)]'
+                    : 'text-[var(--text-muted)] hover:bg-[var(--bg-elevated)] hover:text-[var(--text-primary)]'
+                }`}
+              >
+                {isSpeaking ? (
+                  <>
+                    <VolumeX className="h-3.5 w-3.5" />
+                    <span>Stop</span>
+                  </>
+                ) : (
+                  <Volume2 className="h-3.5 w-3.5" />
+                )}
+              </button>
+            )}
+
             {Array.isArray(sources) &&
               sources.map((src) => (
                 <span
@@ -359,6 +544,9 @@ function ExplanationCard({
   switchPrompt = null,
   animate = false,
   onStreamComplete,
+  speechSupported = false,
+  isSpeaking = false,
+  onToggleSpeak,
 }) {
   const { displayedText: streamedSummary, isStreaming, finishNow } = useStreamedText(
     data.summary || '',
@@ -415,22 +603,47 @@ function ExplanationCard({
             <span className="text-[11px] text-[var(--text-muted)]">• Offline preview</span>
           )}
         </div>
-        <button
-          type="button"
-          onClick={handleCopyCard}
-          title={copied ? 'Copied' : 'Copy explanation'}
-          aria-label={copied ? 'Copied' : 'Copy explanation'}
-          className="inline-flex h-7 items-center gap-1 rounded-md px-2 text-[11.5px] text-[var(--text-muted)] transition-colors hover:bg-[var(--bg-elevated)] hover:text-[var(--text-primary)]"
-        >
-          {copied ? (
-            <>
-              <Check className="h-3.5 w-3.5 text-[var(--success)]" />
-              <span className="text-[var(--success)]">Copied</span>
-            </>
-          ) : (
-            <Copy className="h-3.5 w-3.5" />
+        <div className="flex items-center gap-1">
+          {speechSupported && (
+            <button
+              type="button"
+              onClick={onToggleSpeak}
+              title={isSpeaking ? 'Stop reading aloud' : 'Listen aloud'}
+              aria-label={isSpeaking ? 'Stop reading aloud' : 'Listen aloud'}
+              aria-pressed={isSpeaking}
+              className={`inline-flex h-7 items-center gap-1 rounded-md px-2 text-[11.5px] transition-colors ${
+                isSpeaking
+                  ? 'bg-[var(--accent-soft)] text-[var(--accent)]'
+                  : 'text-[var(--text-muted)] hover:bg-[var(--bg-elevated)] hover:text-[var(--text-primary)]'
+              }`}
+            >
+              {isSpeaking ? (
+                <>
+                  <VolumeX className="h-3.5 w-3.5" />
+                  <span>Stop</span>
+                </>
+              ) : (
+                <Volume2 className="h-3.5 w-3.5" />
+              )}
+            </button>
           )}
-        </button>
+          <button
+            type="button"
+            onClick={handleCopyCard}
+            title={copied ? 'Copied' : 'Copy explanation'}
+            aria-label={copied ? 'Copied' : 'Copy explanation'}
+            className="inline-flex h-7 items-center gap-1 rounded-md px-2 text-[11.5px] text-[var(--text-muted)] transition-colors hover:bg-[var(--bg-elevated)] hover:text-[var(--text-primary)]"
+          >
+            {copied ? (
+              <>
+                <Check className="h-3.5 w-3.5 text-[var(--success)]" />
+                <span className="text-[var(--success)]">Copied</span>
+              </>
+            ) : (
+              <Copy className="h-3.5 w-3.5" />
+            )}
+          </button>
+        </div>
       </div>
 
       {data.inUploadedSources === false && (
@@ -1391,7 +1604,15 @@ export default function AIStudyRoom() {
   const [attachedFile, setAttachedFile] = useState(null);
   const [composerHint, setComposerHint] = useState('');
   const [isListening, setIsListening] = useState(false);
+  const [voiceLang, setVoiceLang] = useState('en-IN'); // 'en-IN' (Hinglish) | 'hi-IN' (Hindi)
+  const [interimTranscript, setInterimTranscript] = useState('');
   const [thinking, setThinking] = useState(false);
+  const {
+    supported: speechSupported,
+    speakingId,
+    toggleSpeak,
+    stopSpeaking,
+  } = useSpeechOutput();
   const [backendDocs, setBackendDocs] = useState(null);
   const [stream, setStream] = useState(() => loadPersistedStream(activeSubjectCode));
 
@@ -1499,6 +1720,7 @@ export default function AIStudyRoom() {
   }, [stream.length, thinking]);
 
   function handleSubjectChange(e) {
+    stopSpeaking();
     const nextCode = e.target.value;
     const nextSubject = subjects.find((s) => s.code === nextCode);
     const nextHasPack = Object.prototype.hasOwnProperty.call(PEC_STUDY_DATA, nextCode);
@@ -1509,6 +1731,7 @@ export default function AIStudyRoom() {
   }
 
   function handleClearChat() {
+    stopSpeaking();
     try {
       window.localStorage.removeItem(getChatStorageKey(activeSubjectCode));
     } catch {
@@ -1534,6 +1757,14 @@ export default function AIStudyRoom() {
       }
     }
     setIsListening(false);
+    setInterimTranscript('');
+  }
+
+  function handleToggleVoiceLang() {
+    if (isListening) {
+      stopVoiceListening();
+    }
+    setVoiceLang((prev) => (prev === 'en-IN' ? 'hi-IN' : 'en-IN'));
   }
 
   function handleToggleVoice() {
@@ -1552,19 +1783,28 @@ export default function AIStudyRoom() {
     }
 
     try {
+      stopSpeaking();
       const recognition = new SpeechRec();
-      recognition.lang = 'en-IN';
+      recognition.lang = voiceLang;
       recognition.interimResults = true;
       recognition.continuous = false;
 
       voiceBaseTextRef.current = prompt.trim() ? `${prompt.trim()} ` : '';
+      setInterimTranscript('');
 
       recognition.onresult = (event) => {
-        let transcript = '';
+        let finalText = '';
+        let interimText = '';
         for (let i = 0; i < event.results.length; i += 1) {
-          transcript += event.results[i][0].transcript;
+          const piece = event.results[i][0]?.transcript || '';
+          if (event.results[i].isFinal) {
+            finalText += piece;
+          } else {
+            interimText += piece;
+          }
         }
-        setPrompt(`${voiceBaseTextRef.current}${transcript}`);
+        setInterimTranscript(interimText.trim());
+        setPrompt(`${voiceBaseTextRef.current}${finalText}${interimText}`);
       };
 
       recognition.onerror = (event) => {
@@ -1572,10 +1812,12 @@ export default function AIStudyRoom() {
           showComposerHint('Microphone permission denied');
         }
         setIsListening(false);
+        setInterimTranscript('');
       };
 
       recognition.onend = () => {
         setIsListening(false);
+        setInterimTranscript('');
         recognitionRef.current = null;
       };
 
@@ -1585,6 +1827,7 @@ export default function AIStudyRoom() {
       setIsListening(true);
     } catch {
       setIsListening(false);
+      setInterimTranscript('');
       showComposerHint('Voice typing works in Chrome / Edge');
     }
   }
@@ -2319,6 +2562,9 @@ export default function AIStudyRoom() {
                 switchPrompt={switchPrompt}
                 animate={shouldAnimate}
                 onStreamComplete={() => animatedIdsRef.current.add(item.id)}
+                speechSupported={speechSupported}
+                isSpeaking={speakingId === item.id}
+                onToggleSpeak={() => toggleSpeak(item.id, item.text)}
               />
             );
           }
@@ -2347,6 +2593,11 @@ export default function AIStudyRoom() {
                 switchPrompt={switchPrompt}
                 animate={shouldAnimate}
                 onStreamComplete={() => animatedIdsRef.current.add(item.id)}
+                speechSupported={speechSupported}
+                isSpeaking={speakingId === item.id}
+                onToggleSpeak={() =>
+                  toggleSpeak(item.id, buildExplanationSpeechText(item.data))
+                }
               />
             );
           }
@@ -2500,10 +2751,25 @@ export default function AIStudyRoom() {
             )}
 
             {isListening && (
-              <span className="inline-flex items-center gap-1.5 rounded-full border border-[var(--accent)]/35 bg-[var(--accent-soft)] px-3 py-1 text-[11.5px] font-medium text-[var(--accent)]">
-                <span className="h-1.5 w-1.5 animate-pulse rounded-full bg-[var(--accent)]" />
-                Listening...
-              </span>
+              <>
+                <span className="inline-flex items-center gap-1.5 rounded-full border border-[var(--accent)]/35 bg-[var(--accent-soft)] px-3 py-1 text-[11.5px] font-medium text-[var(--accent)]">
+                  <span className="h-1.5 w-1.5 animate-pulse rounded-full bg-[var(--accent)]" />
+                  Listening...
+                </span>
+                <button
+                  type="button"
+                  onClick={handleToggleVoiceLang}
+                  title="Switch speech recognition language"
+                  className="inline-flex items-center rounded-full border border-[var(--border-subtle)] bg-[var(--bg-card)] px-2.5 py-1 font-mono text-[11px] font-medium text-[var(--text-secondary)] transition-colors hover:border-[var(--accent)]/40 hover:text-[var(--accent)]"
+                >
+                  {voiceLang === 'hi-IN' ? 'hi-IN (Hindi)' : 'en-IN (Hinglish)'}
+                </button>
+                {interimTranscript && (
+                  <span className="max-w-[260px] truncate rounded-full border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-2.5 py-1 text-[11.5px] italic text-[var(--text-secondary)]">
+                    “{interimTranscript}”
+                  </span>
+                )}
+              </>
             )}
 
             {composerHint && (
@@ -2593,11 +2859,15 @@ export default function AIStudyRoom() {
             )}
           </div>
 
-          {/* Live Voice Typing Button (Web Speech API) */}
+          {/* Live Voice Typing Button + Compact Language Pill (Web Speech API) */}
           <button
             type="button"
             onClick={handleToggleVoice}
-            title={isListening ? 'Stop voice typing' : 'Voice typing (en-IN)'}
+            title={
+              isListening
+                ? 'Stop voice typing'
+                : `Voice typing (${voiceLang === 'hi-IN' ? 'hi-IN Hindi' : 'en-IN Hinglish'})`
+            }
             aria-label={isListening ? 'Stop voice typing' : 'Start voice typing'}
             aria-pressed={isListening}
             className={`flex h-9 w-9 shrink-0 items-center justify-center rounded-xl transition-colors ${
@@ -2607,6 +2877,22 @@ export default function AIStudyRoom() {
             }`}
           >
             {isListening ? <MicOff className="h-4 w-4" /> : <Mic className="h-4 w-4" />}
+          </button>
+
+          <button
+            type="button"
+            onClick={handleToggleVoiceLang}
+            title={
+              voiceLang === 'hi-IN'
+                ? 'Voice language: hi-IN (Hindi) — click for en-IN (Hinglish)'
+                : 'Voice language: en-IN (Hinglish) — click for hi-IN (Hindi)'
+            }
+            aria-label={`Switch voice language (current: ${
+              voiceLang === 'hi-IN' ? 'hi-IN Hindi' : 'en-IN Hinglish'
+            })`}
+            className="hidden shrink-0 items-center rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-elevated)]/80 px-2 py-1 font-mono text-[10.5px] font-medium text-[var(--text-secondary)] transition-colors hover:border-[var(--accent)]/40 hover:text-[var(--accent)] sm:inline-flex"
+          >
+            {voiceLang === 'hi-IN' ? 'hi-IN (Hindi)' : 'en-IN (Hinglish)'}
           </button>
 
           <input

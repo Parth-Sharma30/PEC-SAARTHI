@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import {
   Search,
   Check,
@@ -8,12 +8,710 @@ import {
   BookOpenCheck,
   CheckCircle2,
   ArrowRight,
+  ArrowLeft,
+  Clock,
+  Pause,
+  Play,
+  Image as ImageIcon,
+  X,
+  Loader2,
+  Lightbulb,
+  AlertCircle,
+  Award,
+  RotateCcw,
 } from 'lucide-react';
 import { PEC_STUDY_DATA } from '../data/pecStudyData';
 import { useApp } from '../context/AppContext';
+import { aiEvaluateAnswer } from '../api/client';
 
 const SUBJECT_FILTERS = ['All Subjects', 'PH-101', 'ES-2305', 'CS-101', 'MA-101'];
 const EXAM_FILTERS = ['All', 'End-Sem', 'Mid-Sem'];
+const MAX_ANSWER_PHOTO_BYTES = 5 * 1024 * 1024;
+const ALLOWED_IMAGE_TYPES = new Set(['image/png', 'image/jpeg', 'image/webp']);
+
+const MOCK_PRESETS = [
+  { id: 'quick', label: 'Quick Drill', count: 3, durationSecs: 15 * 60, subtitle: '3 Qs • 15 min' },
+  { id: 'midsem', label: 'Mid-Sem Sim', count: 5, durationSecs: 45 * 60, subtitle: '5 Qs • 45 min' },
+];
+
+function formatCountdown(secs) {
+  const safe = Math.max(0, Math.floor(secs));
+  const m = Math.floor(safe / 60);
+  const s = safe % 60;
+  return `${String(m).padStart(2, '0')}:${String(s).padStart(2, '0')}`;
+}
+
+function formatMarks(val) {
+  const num = Number(val);
+  if (!Number.isFinite(num)) return '0';
+  return Number.isInteger(num) ? String(num) : num.toFixed(1);
+}
+
+function TimedMockView({ initialSubject, onExit }) {
+  const { profile, subjects, openStudyTopic, syncMockResult } = useApp();
+
+  const subjectOptions = useMemo(() => {
+    const map = new Map();
+    subjects.forEach((s) => map.set(s.code, { code: s.code, name: s.name }));
+    Object.values(PEC_STUDY_DATA).forEach((p) => {
+      if (!map.has(p.code)) map.set(p.code, { code: p.code, name: p.name });
+    });
+    return Array.from(map.values());
+  }, [subjects]);
+
+  const [mockSubject, setMockSubject] = useState(
+    initialSubject && initialSubject !== 'All Subjects'
+      ? initialSubject
+      : subjects[0]?.code || 'PH-101'
+  );
+  const [presetId, setPresetId] = useState('quick');
+  const [stage, setStage] = useState('setup'); // 'setup' | 'active' | 'finished'
+  const [mockQuestions, setMockQuestions] = useState([]);
+  const [currentIdx, setCurrentIdx] = useState(0);
+  const [secondsLeft, setSecondsLeft] = useState(15 * 60);
+  const [paused, setPaused] = useState(false);
+
+  const [answers, setAnswers] = useState({});
+  const [photos, setPhotos] = useState({}); // { [pyqId]: { file, previewUrl, name } }
+  const [photoError, setPhotoError] = useState('');
+  const [grades, setGrades] = useState({});
+  const [gradingId, setGradingId] = useState(null);
+  const [gradeError, setGradeError] = useState('');
+  const [synced, setSynced] = useState(false);
+
+  const photoInputRef = useRef(null);
+  const photosRef = useRef(photos);
+  photosRef.current = photos;
+
+  const hasPack = Object.prototype.hasOwnProperty.call(PEC_STUDY_DATA, mockSubject);
+  const availablePyqs = hasPack ? PEC_STUDY_DATA[mockSubject].pyqs || [] : [];
+  const activePreset = MOCK_PRESETS.find((p) => p.id === presetId) || MOCK_PRESETS[0];
+
+  // Revoke any remaining preview object URLs on unmount
+  useEffect(() => {
+    return () => {
+      Object.values(photosRef.current).forEach((p) => {
+        if (p?.previewUrl) URL.revokeObjectURL(p.previewUrl);
+      });
+    };
+  }, []);
+
+  // Countdown timer tick (auto-finish at 00:00)
+  useEffect(() => {
+    if (stage !== 'active' || paused) return undefined;
+    const id = setInterval(() => {
+      setSecondsLeft((prev) => {
+        if (prev <= 1) {
+          setStage('finished');
+          return 0;
+        }
+        return prev - 1;
+      });
+    }, 1000);
+    return () => clearInterval(id);
+  }, [stage, paused]);
+
+  function clearAllPhotos() {
+    Object.values(photosRef.current).forEach((p) => {
+      if (p?.previewUrl) URL.revokeObjectURL(p.previewUrl);
+    });
+    setPhotos({});
+  }
+
+  function handleStartMock() {
+    if (!hasPack || availablePyqs.length === 0) return;
+    clearAllPhotos();
+    const picked = availablePyqs.slice(0, Math.min(activePreset.count, availablePyqs.length));
+    setMockQuestions(picked);
+    setCurrentIdx(0);
+    setSecondsLeft(activePreset.durationSecs);
+    setPaused(false);
+    setAnswers({});
+    setGrades({});
+    setPhotoError('');
+    setGradeError('');
+    setSynced(false);
+    setStage('active');
+  }
+
+  function handleResetToSetup() {
+    clearAllPhotos();
+    setStage('setup');
+    setPaused(false);
+    setMockQuestions([]);
+    setCurrentIdx(0);
+    setAnswers({});
+    setGrades({});
+    setPhotoError('');
+    setGradeError('');
+    setSynced(false);
+  }
+
+  const activeQ = mockQuestions[currentIdx] || null;
+  const activeAnswer = activeQ ? answers[activeQ.id] || '' : '';
+  const activePhoto = activeQ ? photos[activeQ.id] || null : null;
+  const activeGrade = activeQ ? grades[activeQ.id] || null : null;
+
+  function handlePhotoPick(e) {
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    if (!file || !activeQ) return;
+    setPhotoError('');
+
+    if (!ALLOWED_IMAGE_TYPES.has(file.type)) {
+      setPhotoError('Please upload a PNG, JPG, or WEBP image.');
+      return;
+    }
+    if (file.size > MAX_ANSWER_PHOTO_BYTES) {
+      setPhotoError('Handwritten photo must be 5 MB or smaller.');
+      return;
+    }
+
+    const previewUrl = URL.createObjectURL(file);
+    setPhotos((prev) => {
+      const old = prev[activeQ.id];
+      if (old?.previewUrl) URL.revokeObjectURL(old.previewUrl);
+      return {
+        ...prev,
+        [activeQ.id]: { file, previewUrl, name: file.name },
+      };
+    });
+  }
+
+  function handleRemovePhoto(pyqId) {
+    setPhotos((prev) => {
+      const old = prev[pyqId];
+      if (old?.previewUrl) URL.revokeObjectURL(old.previewUrl);
+      const next = { ...prev };
+      delete next[pyqId];
+      return next;
+    });
+  }
+
+  async function handleGradeActive() {
+    if (!activeQ || gradingId) return;
+    if (!activeAnswer.trim() && !activePhoto?.file) {
+      setGradeError('Type your answer or upload a handwritten sheet photo before grading.');
+      return;
+    }
+
+    setGradeError('');
+    setGradingId(activeQ.id);
+    try {
+      const res = await aiEvaluateAnswer({
+        subjectCode: mockSubject,
+        question: activeQ.question,
+        maxMarks: activeQ.marks || 5,
+        studentAnswer: activeAnswer,
+        markingScheme: (activeQ.markingScheme || []).join('\n'),
+        imageFile: activePhoto?.file || null,
+        studentYear: profile.year || '1st Year',
+        studentBranch: profile.branch || 'CSE',
+      });
+      setGrades((prev) => ({ ...prev, [activeQ.id]: res }));
+    } catch (err) {
+      setGradeError(err?.message || 'Unable to grade answer. Check that FastAPI backend is running.');
+    } finally {
+      setGradingId(null);
+    }
+  }
+
+  const gradedCount = mockQuestions.filter((q) => Boolean(grades[q.id])).length;
+  const totalMaxMarks = mockQuestions.reduce((sum, q) => sum + Number(q.marks || 0), 0);
+  const totalAwardedMarks = mockQuestions.reduce(
+    (sum, q) => sum + (grades[q.id] ? Number(grades[q.id].marksAwarded || 0) : 0),
+    0
+  );
+  const scorePct = totalMaxMarks > 0 ? Math.round((totalAwardedMarks / totalMaxMarks) * 100) : 0;
+
+  function handleSyncReadiness() {
+    if (synced || totalMaxMarks <= 0) return;
+    syncMockResult(
+      mockSubject,
+      scorePct,
+      `${mockSubject} ${activePreset.label} (${formatMarks(totalAwardedMarks)}/${formatMarks(totalMaxMarks)} • ${scorePct}%)`
+    );
+    setSynced(true);
+  }
+
+  const verdictStyle = (verdict) => {
+    if (verdict === 'Excellent') {
+      return 'border-[var(--success)]/35 bg-[var(--success)]/12 text-[var(--success)]';
+    }
+    if (verdict === 'Good') {
+      return 'border-[var(--warning)]/35 bg-[var(--warning)]/12 text-[var(--warning)]';
+    }
+    return 'border-red-500/35 bg-red-500/10 text-red-600 dark:text-red-400';
+  };
+
+  return (
+    <div className="space-y-5 pb-6">
+      {/* Top Bar */}
+      <div className="flex flex-wrap items-center justify-between gap-3 border-b border-[var(--border-subtle)] pb-4">
+        <div className="flex flex-wrap items-center gap-3">
+          <button
+            type="button"
+            onClick={onExit}
+            className="inline-flex h-8 items-center gap-1 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-card)] px-2.5 text-xs font-medium text-[var(--text-secondary)] transition-colors hover:border-[var(--border-strong)] hover:text-[var(--text-primary)]"
+          >
+            <ArrowLeft className="h-3.5 w-3.5" />
+            PYQ Bank
+          </button>
+          <div>
+            <h1 className="font-serif text-[24px] font-semibold leading-tight tracking-tight text-[var(--text-primary)] sm:text-[26px]">
+              Timed PEC Mock Test
+            </h1>
+            <p className="text-[12.5px] text-[var(--text-secondary)]">
+              Simulate exam pressure and get mark-by-mark AI grading on typed or handwritten answers.
+            </p>
+          </div>
+        </div>
+
+        {stage !== 'setup' && (
+          <div className="flex flex-wrap items-center gap-2">
+            <span
+              className={`inline-flex items-center gap-1.5 rounded-full border px-3 py-1 font-mono text-[13px] font-semibold ${
+                stage === 'finished'
+                  ? 'border-[var(--border-strong)] bg-[var(--bg-elevated)] text-[var(--text-secondary)]'
+                  : secondsLeft <= 120
+                    ? 'border-[var(--accent)]/45 bg-[var(--accent-soft)] text-[var(--accent)]'
+                    : 'border-[var(--border-subtle)] bg-[var(--bg-card)] text-[var(--text-primary)]'
+              }`}
+            >
+              <Clock className="h-3.5 w-3.5" />
+              {stage === 'finished' ? '00:00 • Done' : formatCountdown(secondsLeft)}
+            </span>
+
+            {stage === 'active' && (
+              <>
+                <button
+                  type="button"
+                  onClick={() => setPaused((p) => !p)}
+                  className="inline-flex h-8 items-center gap-1.5 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-card)] px-3 text-[12px] font-medium text-[var(--text-secondary)] transition-colors hover:border-[var(--border-strong)] hover:text-[var(--text-primary)]"
+                >
+                  {paused ? <Play className="h-3.5 w-3.5" /> : <Pause className="h-3.5 w-3.5" />}
+                  {paused ? 'Resume' : 'Pause'}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setPaused(true);
+                    setStage('finished');
+                  }}
+                  className="inline-flex h-8 items-center rounded-lg border border-[var(--accent)]/35 bg-[var(--accent-soft)] px-3 text-[12px] font-medium text-[var(--accent)] transition-colors hover:bg-[var(--accent)] hover:text-white"
+                >
+                  Finish Mock
+                </button>
+              </>
+            )}
+
+            {stage === 'finished' && (
+              <button
+                type="button"
+                onClick={handleResetToSetup}
+                className="inline-flex h-8 items-center gap-1 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-card)] px-3 text-[12px] font-medium text-[var(--text-secondary)] transition-colors hover:border-[var(--border-strong)] hover:text-[var(--text-primary)]"
+              >
+                <RotateCcw className="h-3.5 w-3.5" />
+                New Mock
+              </button>
+            )}
+          </div>
+        )}
+      </div>
+
+      {/* SETUP STAGE */}
+      {stage === 'setup' && (
+        <div className="space-y-5 rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-card)] p-6">
+          <div>
+            <label className="mb-1.5 block text-xs font-medium text-[var(--text-secondary)]">
+              Select Subject
+            </label>
+            <select
+              value={mockSubject}
+              onChange={(e) => setMockSubject(e.target.value)}
+              className="w-full max-w-md rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-3.5 py-2.5 font-mono text-[13px] font-medium text-[var(--text-primary)] outline-none focus:border-[var(--accent)]"
+            >
+              {subjectOptions.map((sub) => (
+                <option key={sub.code} value={sub.code}>
+                  {sub.code} — {sub.name}
+                </option>
+              ))}
+            </select>
+          </div>
+
+          {!hasPack ? (
+            <div className="rounded-xl border border-dashed border-[var(--border-strong)] bg-[var(--bg-elevated)]/60 p-6 text-center">
+              <BookOpenCheck className="mx-auto h-6 w-6 text-[var(--text-muted)]" />
+              <p className="mt-2.5 font-serif text-[18px] font-medium text-[var(--text-primary)]">
+                No pre-loaded PYQs for <span className="font-mono">{mockSubject}</span> yet
+              </p>
+              <p className="mx-auto mt-1 max-w-md text-[13px] text-[var(--text-secondary)]">
+                Practice custom mock questions and instant derivations for {mockSubject} inside the
+                AI Study Room, or pick a Sem-1 pack above for timed PYQ grading.
+              </p>
+              <button
+                type="button"
+                onClick={() =>
+                  openStudyTopic(
+                    mockSubject,
+                    `Give me a 3-question timed mock test for ${mockSubject} with marks breakdown.`,
+                    { autoSend: true }
+                  )
+                }
+                className="mt-4 inline-flex items-center gap-1.5 rounded-xl bg-[var(--accent)] px-4 py-2 text-[13px] font-medium text-white transition-colors hover:bg-[var(--accent-hover)]"
+              >
+                Practice in AI Study Room
+                <ArrowRight className="h-3.5 w-3.5" />
+              </button>
+            </div>
+          ) : (
+            <>
+              <div>
+                <p className="mb-2 text-xs font-medium text-[var(--text-secondary)]">
+                  Choose Mock Preset
+                </p>
+                <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                  {MOCK_PRESETS.map((preset) => {
+                    const active = presetId === preset.id;
+                    return (
+                      <button
+                        key={preset.id}
+                        type="button"
+                        onClick={() => setPresetId(preset.id)}
+                        className={`rounded-xl border p-4 text-left transition-colors ${
+                          active
+                            ? 'border-[var(--accent)] bg-[var(--accent-soft)]'
+                            : 'border-[var(--border-subtle)] bg-[var(--bg-elevated)]/60 hover:border-[var(--border-strong)]'
+                        }`}
+                      >
+                        <div className="flex items-center justify-between gap-2">
+                          <span className="font-serif text-[18px] font-medium text-[var(--text-primary)]">
+                            {preset.label}
+                          </span>
+                          <span
+                            className={`rounded-full px-2.5 py-0.5 font-mono text-[11px] font-medium ${
+                              active
+                                ? 'bg-[var(--accent)] text-white'
+                                : 'border border-[var(--border-subtle)] bg-[var(--bg-card)] text-[var(--text-secondary)]'
+                            }`}
+                          >
+                            {preset.subtitle}
+                          </span>
+                        </div>
+                        <p className="mt-1.5 text-[12.5px] text-[var(--text-secondary)]">
+                          Uses {Math.min(preset.count, availablePyqs.length)} real PEC{' '}
+                          <span className="font-mono">{mockSubject}</span> PYQs with AI rubric
+                          evaluation.
+                        </p>
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+
+              <div className="flex items-center justify-between border-t border-[var(--border-subtle)] pt-4">
+                <span className="text-[12.5px] text-[var(--text-muted)]">
+                  Typed text or handwritten answer photo (JPG/PNG/WEBP, max 5 MB)
+                </span>
+                <button
+                  type="button"
+                  onClick={handleStartMock}
+                  className="inline-flex items-center gap-1.5 rounded-xl bg-[var(--accent)] px-5 py-2.5 text-[13.5px] font-medium text-white transition-colors hover:bg-[var(--accent-hover)]"
+                >
+                  Begin Mock Test
+                  <ArrowRight className="h-4 w-4" />
+                </button>
+              </div>
+            </>
+          )}
+        </div>
+      )}
+
+      {/* ACTIVE / FINISHED STAGE */}
+      {stage !== 'setup' && activeQ && (
+        <div className="space-y-5">
+          {/* Question Navigator Pills */}
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <div className="flex flex-wrap items-center gap-2">
+              {mockQuestions.map((q, idx) => {
+                const isActive = idx === currentIdx;
+                const isGraded = Boolean(grades[q.id]);
+                const hasDraft = Boolean((answers[q.id] || '').trim() || photos[q.id]);
+                return (
+                  <button
+                    key={q.id}
+                    type="button"
+                    onClick={() => {
+                      setCurrentIdx(idx);
+                      setPhotoError('');
+                      setGradeError('');
+                    }}
+                    className={`inline-flex items-center gap-1.5 rounded-full border px-3 py-1 font-mono text-[12px] font-medium transition-colors ${
+                      isActive
+                        ? 'border-[var(--accent)] bg-[var(--accent)] text-white'
+                        : isGraded
+                          ? 'border-[var(--success)]/40 bg-[var(--success)]/12 text-[var(--success)]'
+                          : hasDraft
+                            ? 'border-[var(--warning)]/40 bg-[var(--warning)]/10 text-[var(--warning)]'
+                            : 'border-[var(--border-subtle)] bg-[var(--bg-card)] text-[var(--text-secondary)] hover:border-[var(--border-strong)]'
+                    }`}
+                  >
+                    Q{idx + 1}
+                    {isGraded && <Check className="h-3 w-3 stroke-[3]" />}
+                  </button>
+                );
+              })}
+            </div>
+
+            <span className="font-mono text-[12px] text-[var(--text-muted)]">
+              {gradedCount}/{mockQuestions.length} graded
+            </span>
+          </div>
+
+          {/* Active Question + Answer Card */}
+          <article className="space-y-4 rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-card)] p-5 sm:p-6">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="flex flex-wrap items-center gap-2">
+                <span className="font-mono text-[12px] font-semibold text-[var(--text-primary)]">
+                  Q{currentIdx + 1} • {mockSubject}
+                </span>
+                <span className="rounded-full border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-2.5 py-0.5 font-mono text-[11px] text-[var(--text-secondary)]">
+                  {activeQ.examType} {activeQ.year}
+                </span>
+              </div>
+              <div className="flex flex-wrap items-center gap-2">
+                <span className="inline-flex items-center rounded-full border border-[var(--warning)]/30 bg-[var(--warning)]/10 px-2.5 py-0.5 text-[11px] font-medium text-[var(--warning)]">
+                  {activeQ.frequencyBadge}
+                </span>
+                <span className="rounded-full border border-[var(--accent)]/35 bg-[var(--accent-soft)] px-2.5 py-0.5 font-mono text-[11px] font-medium text-[var(--accent)]">
+                  {activeQ.marks} Marks
+                </span>
+              </div>
+            </div>
+
+            <p className="text-[15px] leading-relaxed text-[var(--text-primary)]">
+              {activeQ.question}
+            </p>
+
+            {/* Answer Textarea */}
+            <div className="space-y-2.5">
+              <textarea
+                rows={5}
+                value={activeAnswer}
+                onChange={(e) =>
+                  setAnswers((prev) => ({ ...prev, [activeQ.id]: e.target.value }))
+                }
+                placeholder="Write your step-by-step derivation, key formulas, assumptions, and final answer with SI units..."
+                className="w-full resize-y rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-4 py-3 text-[13.5px] leading-relaxed text-[var(--text-primary)] placeholder-[var(--text-muted)] outline-none transition-colors focus:border-[var(--accent)]"
+              />
+
+              {/* Photo Attachment Preview */}
+              {activePhoto && (
+                <div className="inline-flex max-w-full items-center gap-2.5 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-elevated)] p-2 pr-3">
+                  <img
+                    src={activePhoto.previewUrl}
+                    alt={activePhoto.name}
+                    className="h-12 w-12 shrink-0 rounded-lg border border-[var(--border-subtle)] object-cover"
+                  />
+                  <div className="min-w-0">
+                    <p className="max-w-[220px] truncate font-mono text-[11.5px] font-medium text-[var(--text-primary)]">
+                      {activePhoto.name}
+                    </p>
+                    <p className="text-[10.5px] text-[var(--text-muted)]">
+                      Handwritten sheet ready for Gemini Vision grading
+                    </p>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => handleRemovePhoto(activeQ.id)}
+                    aria-label="Remove handwritten photo"
+                    className="flex h-6 w-6 shrink-0 items-center justify-center rounded-full text-[var(--text-muted)] hover:bg-[var(--bg-card)] hover:text-[var(--text-primary)]"
+                  >
+                    <X className="h-3.5 w-3.5" />
+                  </button>
+                </div>
+              )}
+
+              {(photoError || gradeError) && (
+                <div className="flex items-center gap-2 rounded-xl border border-red-500/30 bg-red-500/10 px-3.5 py-2 text-[12.5px] text-red-600 dark:text-red-400">
+                  <AlertCircle className="h-4 w-4 shrink-0" />
+                  <span>{photoError || gradeError}</span>
+                </div>
+              )}
+            </div>
+
+            {/* Action Row */}
+            <div className="flex flex-wrap items-center justify-between gap-3 border-t border-[var(--border-subtle)] pt-3.5">
+              <div className="flex flex-wrap items-center gap-2">
+                <input
+                  ref={photoInputRef}
+                  type="file"
+                  accept="image/png,image/jpeg,image/webp"
+                  className="hidden"
+                  onChange={handlePhotoPick}
+                />
+                <button
+                  type="button"
+                  onClick={() => photoInputRef.current?.click()}
+                  className="inline-flex items-center gap-1.5 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-3.5 py-2 text-[12.5px] font-medium text-[var(--text-secondary)] transition-colors hover:border-[var(--border-strong)] hover:text-[var(--text-primary)]"
+                >
+                  <ImageIcon className="h-4 w-4 text-[var(--accent)]" />
+                  Upload Handwritten Photo
+                </button>
+              </div>
+
+              <button
+                type="button"
+                disabled={gradingId === activeQ.id || (!activeAnswer.trim() && !activePhoto)}
+                onClick={handleGradeActive}
+                className="inline-flex items-center gap-1.5 rounded-xl bg-[var(--accent)] px-4 py-2 text-[13px] font-medium text-white transition-colors hover:bg-[var(--accent-hover)] disabled:cursor-not-allowed disabled:opacity-45"
+              >
+                {gradingId === activeQ.id ? (
+                  <>
+                    <Loader2 className="h-4 w-4 animate-spin" />
+                    Grading...
+                  </>
+                ) : activeGrade ? (
+                  'Re-grade with AI'
+                ) : (
+                  'Grade with AI'
+                )}
+              </button>
+            </div>
+          </article>
+
+          {/* Editorial AI Score Card */}
+          {activeGrade && (
+            <section className="animate-fade-up space-y-4 rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-card)] p-5 sm:p-6">
+              <div className="flex flex-wrap items-center justify-between gap-3 border-b border-[var(--border-subtle)] pb-3.5">
+                <div className="flex items-baseline gap-2.5">
+                  <span className="font-serif text-[28px] font-semibold leading-none text-[var(--text-primary)]">
+                    {formatMarks(activeGrade.marksAwarded)}{' '}
+                    <span className="font-mono text-[15px] font-normal text-[var(--text-muted)]">
+                      / {formatMarks(activeGrade.maxMarks)} marks
+                    </span>
+                  </span>
+                </div>
+                <div className="flex items-center gap-2">
+                  {activeGrade.mode !== 'live' && (
+                    <span className="text-[11px] text-[var(--text-muted)]">Offline preview</span>
+                  )}
+                  <span
+                    className={`rounded-full border px-3 py-0.5 text-[11.5px] font-semibold ${verdictStyle(
+                      activeGrade.verdict
+                    )}`}
+                  >
+                    {activeGrade.verdict}
+                  </span>
+                </div>
+              </div>
+
+              <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
+                <div className="rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-elevated)]/65 p-4">
+                  <p className="mb-2 text-[11px] font-semibold uppercase tracking-wider text-[var(--success)]">
+                    Strengths
+                  </p>
+                  <ul className="space-y-1.5 text-[13px] leading-relaxed text-[var(--text-secondary)]">
+                    {(activeGrade.strengths || []).map((s, idx) => (
+                      <li key={idx} className="flex items-start gap-2">
+                        <CheckCircle2 className="mt-0.5 h-3.5 w-3.5 shrink-0 text-[var(--success)]" />
+                        <span>{s}</span>
+                      </li>
+                    ))}
+                  </ul>
+                </div>
+
+                <div className="rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-elevated)]/65 p-4">
+                  <p className="mb-2 text-[11px] font-semibold uppercase tracking-wider text-[var(--accent)]">
+                    Missing Steps
+                  </p>
+                  <ul className="space-y-1.5 text-[13px] leading-relaxed text-[var(--text-secondary)]">
+                    {(activeGrade.missingSteps || []).length === 0 ? (
+                      <li className="text-[var(--success)]">All key rubric steps covered.</li>
+                    ) : (
+                      activeGrade.missingSteps.map((m, idx) => (
+                        <li key={idx} className="flex items-start gap-2">
+                          <span className="mt-2 h-1.5 w-1.5 shrink-0 rounded-full bg-[var(--accent)]" />
+                          <span>{m}</span>
+                        </li>
+                      ))
+                    )}
+                  </ul>
+                </div>
+              </div>
+
+              {activeGrade.modelAnswerOutline && (
+                <div className="rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-elevated)]/50 p-4">
+                  <p className="mb-1.5 text-[11px] font-semibold uppercase tracking-wider text-[var(--text-muted)]">
+                    Model Answer Outline
+                  </p>
+                  <p className="whitespace-pre-line text-[13px] leading-relaxed text-[var(--text-primary)]">
+                    {activeGrade.modelAnswerOutline}
+                  </p>
+                </div>
+              )}
+
+              {activeGrade.examTip && (
+                <div className="flex items-start gap-2.5 rounded-xl border border-[var(--warning)]/30 bg-[var(--warning)]/8 p-3.5">
+                  <Lightbulb className="mt-0.5 h-4 w-4 shrink-0 text-[var(--warning)]" />
+                  <p className="text-[13px] leading-relaxed text-[var(--text-primary)]">
+                    <span className="font-semibold text-[var(--warning)]">Exam Tip: </span>
+                    {activeGrade.examTip}
+                  </p>
+                </div>
+              )}
+            </section>
+          )}
+
+          {/* Final Mock Summary Bar */}
+          {(stage === 'finished' || gradedCount > 0) && (
+            <div className="flex flex-wrap items-center justify-between gap-4 rounded-2xl border border-[var(--border-strong)] bg-[var(--bg-card)] px-5 py-4">
+              <div className="flex items-center gap-3">
+                <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-[var(--accent-soft)] text-[var(--accent)]">
+                  <Award className="h-5 w-5" />
+                </span>
+                <div>
+                  <p className="text-[11.5px] font-medium uppercase tracking-wider text-[var(--text-muted)]">
+                    {stage === 'finished' ? 'Final Mock Summary' : 'Running Mock Score'}
+                  </p>
+                  <p className="font-serif text-[20px] font-semibold text-[var(--text-primary)]">
+                    {formatMarks(totalAwardedMarks)} / {formatMarks(totalMaxMarks)} marks{' '}
+                    <span className="font-mono text-[13.5px] font-medium text-[var(--accent)]">
+                      ({scorePct}%)
+                    </span>
+                    <span className="ml-2 font-sans text-[12px] font-normal text-[var(--text-muted)]">
+                      • {gradedCount}/{mockQuestions.length} graded
+                    </span>
+                  </p>
+                </div>
+              </div>
+
+              <button
+                type="button"
+                disabled={synced || gradedCount === 0}
+                onClick={handleSyncReadiness}
+                className={`inline-flex items-center gap-1.5 rounded-xl px-4 py-2 text-[13px] font-medium transition-colors ${
+                  synced
+                    ? 'border border-[var(--success)]/35 bg-[var(--success)]/12 text-[var(--success)]'
+                    : 'bg-[var(--accent)] text-white hover:bg-[var(--accent-hover)] disabled:cursor-not-allowed disabled:opacity-45'
+                }`}
+              >
+                {synced ? (
+                  <>
+                    <Check className="h-4 w-4 stroke-[2.5]" />
+                    Readiness Synced
+                  </>
+                ) : (
+                  'Sync Readiness'
+                )}
+              </button>
+            </div>
+          )}
+        </div>
+      )}
+    </div>
+  );
+}
 
 function extractUnitTag(unitLabel = '') {
   const parts = unitLabel.split('•');
@@ -32,6 +730,7 @@ export default function PYQBank() {
   const [examFilter, setExamFilter] = useState('All');
   const [highFreqOnly, setHighFreqOnly] = useState(false);
   const [expandedIds, setExpandedIds] = useState({});
+  const [mockOpen, setMockOpen] = useState(false);
 
   const allPyqs = useMemo(() => {
     return Object.values(PEC_STUDY_DATA).flatMap((pack) =>
@@ -65,6 +764,15 @@ export default function PYQBank() {
     setExpandedIds((prev) => ({ ...prev, [id]: !prev[id] }));
   }
 
+  if (mockOpen) {
+    return (
+      <TimedMockView
+        initialSubject={subjectFilter}
+        onExit={() => setMockOpen(false)}
+      />
+    );
+  }
+
   return (
     <div className="space-y-6 pb-4">
       {/* Header */}
@@ -79,14 +787,25 @@ export default function PYQBank() {
           </p>
         </div>
 
-        <span className="inline-flex shrink-0 items-center gap-2 self-start rounded-full border border-[var(--border-subtle)] bg-[var(--bg-card)] px-3.5 py-1.5 text-[12px] font-medium text-[var(--text-secondary)] sm:self-auto">
-          <BookOpenCheck className="h-3.5 w-3.5 text-[var(--warning)]" />
-          <span className="font-mono">{filteredPyqs.length} Questions</span>
-          <span className="text-[var(--border-strong)]">•</span>
-          <span className="font-mono font-medium text-[var(--success)]">
-            {solvedPyqIds.length} Solved
+        <div className="flex flex-wrap items-center gap-2 self-start sm:self-auto">
+          <span className="inline-flex shrink-0 items-center gap-2 rounded-full border border-[var(--border-subtle)] bg-[var(--bg-card)] px-3.5 py-1.5 text-[12px] font-medium text-[var(--text-secondary)]">
+            <BookOpenCheck className="h-3.5 w-3.5 text-[var(--warning)]" />
+            <span className="font-mono">{filteredPyqs.length} Questions</span>
+            <span className="text-[var(--border-strong)]">•</span>
+            <span className="font-mono font-medium text-[var(--success)]">
+              {solvedPyqIds.length} Solved
+            </span>
           </span>
-        </span>
+
+          <button
+            type="button"
+            onClick={() => setMockOpen(true)}
+            className="inline-flex shrink-0 items-center gap-1.5 rounded-full bg-[var(--accent)] px-4 py-1.5 text-[12.5px] font-medium text-white transition-colors hover:bg-[var(--accent-hover)]"
+          >
+            <Clock className="h-3.5 w-3.5" />
+            Start Timed Mock
+          </button>
+        </div>
       </div>
 
       {/* Search & Filter Bar */}

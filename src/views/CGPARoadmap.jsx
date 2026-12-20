@@ -27,29 +27,47 @@ import {
   computeSubjectMaxUpside,
 } from '../context/AppContext';
 
-const SIMULATOR_SCENARIOS = [
-  {
-    id: 'sim-ph',
-    subjectCode: 'PH-101',
-    title: 'PH-101 Unit 2 PYQs',
-    boosts: { readiness: 8, pyqCoveragePct: 20 },
+const SUBJECT_FOCUS_TOPICS = {
+  'PH-101': {
+    title: "Maxwell's Equations PYQs",
+    studyTopic: "Maxwell's Equations",
+    subtitle: 'High-yield 8–10 mark derivations',
   },
-  {
-    id: 'sim-es',
-    subjectCode: 'ES-2305',
-    title: 'ES-2305 Network Quiz',
-    boosts: { readiness: 8, quizScorePct: 18 },
+  'ES-2305': {
+    title: 'Nodal & Thevenin Quiz',
+    studyTopic: "Thevenin's & Norton's Theorems",
+    subtitle: 'High-yield DC theorem drill',
   },
-  {
-    id: 'sim-cs',
-    subjectCode: 'CS-101',
-    title: 'CS-101 Full Mock',
-    boosts: { readiness: 10, quizScorePct: 12, pyqCoveragePct: 20 },
+  'CS-101': {
+    title: 'Python, Recursion & Sorting Mock',
+    studyTopic: 'Python Recursion, Sorting & NumPy',
+    subtitle: 'Full timed coding & dry-run set',
   },
-];
+  'MA-101': {
+    title: 'Eigenvalues & Integrals Drill',
+    studyTopic: 'Eigenvalues & Multiple Integrals',
+    subtitle: 'Core End-Sem problem set',
+  },
+};
 
-function applyScenarioBoosts(subjects, activeIds) {
-  const activeScenarios = SIMULATOR_SCENARIOS.filter((s) => activeIds.includes(s.id));
+function buildSimulatorScenarios(subjects) {
+  if (!subjects || subjects.length === 0) return [];
+  const sorted = [...subjects].sort((a, b) => a.readiness - b.readiness);
+  const templates = [
+    { suffix: 'High-Yield PYQs', boosts: { readiness: 8, pyqCoveragePct: 20 } },
+    { suffix: 'Concept Quiz', boosts: { readiness: 8, quizScorePct: 18 } },
+    { suffix: 'Full Mock', boosts: { readiness: 10, quizScorePct: 12, pyqCoveragePct: 20 } },
+  ];
+  return sorted.slice(0, 3).map((sub, idx) => ({
+    id: `sim-${sub.code}-${idx}`,
+    subjectCode: sub.code,
+    title: `${sub.code} ${templates[idx].suffix}`,
+    boosts: templates[idx].boosts,
+  }));
+}
+
+function applyScenarioBoosts(subjects, activeIds, scenarios) {
+  const activeScenarios = scenarios.filter((s) => activeIds.includes(s.id));
   if (activeScenarios.length === 0) return subjects;
   return subjects.map((sub) => {
     const matches = activeScenarios.filter((sc) => sc.subjectCode === sub.code);
@@ -128,8 +146,36 @@ export default function CGPARoadmap() {
   const tickHex = isDark ? '#7A766E' : '#85827A';
   const cardBgHex = isDark ? '#232220' : '#FFFFFF';
 
+  const sortedByWeakness = useMemo(
+    () => [...subjects].sort((a, b) => a.readiness - b.readiness),
+    [subjects]
+  );
+
+  const step1Sub = sortedByWeakness[sortedByWeakness.length - 1] || subjects[0] || { code: 'PH-101', name: 'Core Subject' };
+  const step2Sub = sortedByWeakness[0] || subjects[0] || { code: 'PH-101', name: 'Core Subject' };
+  const step3Sub = sortedByWeakness[1] || step2Sub;
+  const step4Sub = sortedByWeakness[2] || step3Sub;
+
+  const step2Meta = SUBJECT_FOCUS_TOPICS[step2Sub.code] || {
+    title: `${step2Sub.name} High-Yield PYQs`,
+    studyTopic: `${step2Sub.name} High-Yield PYQs`,
+    subtitle: 'Priority exam derivations & numericals',
+  };
+  const step3Meta = SUBJECT_FOCUS_TOPICS[step3Sub.code] || {
+    title: `${step3Sub.name} Concept Quiz`,
+    studyTopic: `${step3Sub.name} Core Concepts & Quiz`,
+    subtitle: 'Targeted problem-solving drill',
+  };
+  const step4Meta = SUBJECT_FOCUS_TOPICS[step4Sub.code] || {
+    title: `${step4Sub.name} Timed Mock`,
+    studyTopic: `${step4Sub.name} Full End-Sem Mock`,
+    subtitle: 'Full timed exam simulation',
+  };
+
+  const step2LogLabel = `${step2Sub.code} ${step2Meta.title} Completed`;
+
   const step2AlreadyLogged = cgpaBoostLog.some(
-    (entry) => entry.label === 'PH-101 Maxwell PYQs Completed'
+    (entry) => entry.label === step2LogLabel || entry.label === 'PH-101 Maxwell PYQs Completed'
   );
   const step2Done = localStep2Done || step2AlreadyLogged;
 
@@ -140,21 +186,23 @@ export default function CGPARoadmap() {
 
   const liveSgpa = useMemo(() => computeCreditWeightedSgpa(subjects), [subjects]);
 
+  const simulatorScenarios = useMemo(() => buildSimulatorScenarios(subjects), [subjects]);
+
   const simulatorChips = useMemo(() => {
-    return SIMULATOR_SCENARIOS.map((sc) => {
-      const simulatedList = applyScenarioBoosts(subjects, [sc.id]);
+    return simulatorScenarios.map((sc) => {
+      const simulatedList = applyScenarioBoosts(subjects, [sc.id], simulatorScenarios);
       const projectedSgpa = computeCreditWeightedSgpa(simulatedList);
       const delta = Math.max(0, Number((projectedSgpa - liveSgpa).toFixed(2)));
       return { ...sc, delta, label: `+${delta.toFixed(2)} ${sc.title}` };
     });
-  }, [subjects, liveSgpa]);
+  }, [subjects, liveSgpa, simulatorScenarios]);
 
   const simDelta = useMemo(() => {
     if (activeSims.length === 0) return 0;
-    const simulatedList = applyScenarioBoosts(subjects, activeSims);
+    const simulatedList = applyScenarioBoosts(subjects, activeSims, simulatorScenarios);
     const projectedSgpa = computeCreditWeightedSgpa(simulatedList);
     return Math.max(0, Number((projectedSgpa - liveSgpa).toFixed(2)));
-  }, [activeSims, subjects, liveSgpa]);
+  }, [activeSims, subjects, liveSgpa, simulatorScenarios]);
 
   const chartData = useMemo(() => {
     const futureWeeks = cgpaHistory.filter((pt) => pt.actual == null);
@@ -226,7 +274,7 @@ export default function CGPARoadmap() {
   function handleCompleteStep2() {
     if (step2Done) return;
     setLocalStep2Done(true);
-    boostCgpa(0.25, 'PH-101 Maxwell PYQs Completed', 'PH-101');
+    boostCgpa(0.25, step2LogLabel, step2Sub.code);
   }
 
   return (
@@ -489,7 +537,7 @@ export default function CGPARoadmap() {
               <div className="flex-1 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-elevated)]/60 p-3.5">
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <h3 className="text-[13.5px] font-medium text-[var(--text-secondary)]">
-                    <span className="font-mono text-[12px]">PH-101</span> Unit 1 Fundamentals
+                    <span className="font-mono text-[12px]">{step1Sub.code}</span> Unit 1 Fundamentals
                   </h3>
                   <span className="rounded-full border border-[var(--success)]/30 bg-[var(--success)]/10 px-2 py-0.5 font-mono text-[10.5px] font-medium text-[var(--success)]">
                     +0.30 CGPA Earned
@@ -521,7 +569,7 @@ export default function CGPARoadmap() {
               >
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <h3 className="text-[13.5px] font-semibold text-[var(--text-primary)]">
-                    Finish <span className="font-mono text-[12px]">PH-101</span> Maxwell PYQs
+                    Finish <span className="font-mono text-[12px]">{step2Sub.code}</span> {step2Meta.title}
                   </h3>
                   <span
                     className={`rounded-full border px-2 py-0.5 font-mono text-[10.5px] font-medium ${
@@ -546,7 +594,7 @@ export default function CGPARoadmap() {
                 <div className="mt-3 flex flex-wrap items-center gap-2">
                   <button
                     type="button"
-                    onClick={() => openStudyTopic('PH-101', "Maxwell's Equations")}
+                    onClick={() => openStudyTopic(step2Sub.code, step2Meta.studyTopic)}
                     className="inline-flex items-center gap-1 rounded-lg bg-[var(--accent)] px-3 py-1.5 text-[12px] font-medium text-white transition-colors hover:bg-[var(--accent-hover)]"
                   >
                     Study →
@@ -581,7 +629,7 @@ export default function CGPARoadmap() {
               <div className="flex-1 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-card)] p-3.5">
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <h3 className="text-[13.5px] font-medium text-[var(--text-primary)]">
-                    <span className="font-mono text-[12px]">ES-2305</span> Nodal &amp; Thevenin Quiz
+                    <span className="font-mono text-[12px]">{step3Sub.code}</span> {step3Meta.title}
                   </h3>
                   <span className="rounded-full border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-2 py-0.5 font-mono text-[10.5px] font-medium text-[var(--text-secondary)]">
                     +0.30 CGPA
@@ -589,11 +637,11 @@ export default function CGPARoadmap() {
                 </div>
                 <div className="mt-2.5 flex items-center justify-between">
                   <span className="text-[11.5px] text-[var(--text-muted)]">
-                    High-yield DC theorem drill
+                    {step3Meta.subtitle}
                   </span>
                   <button
                     type="button"
-                    onClick={() => openStudyTopic('ES-2305', "Thevenin's & Norton's Theorems")}
+                    onClick={() => openStudyTopic(step3Sub.code, step3Meta.studyTopic)}
                     className="inline-flex items-center gap-1 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-3 py-1 text-[11.5px] font-medium text-[var(--text-primary)] transition-colors hover:border-[var(--accent)]/40 hover:text-[var(--accent)]"
                   >
                     Practice →
@@ -610,8 +658,7 @@ export default function CGPARoadmap() {
               <div className="flex-1 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-elevated)]/40 p-3.5">
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <h3 className="text-[13.5px] font-medium text-[var(--text-secondary)]">
-                    <span className="font-mono text-[12px]">CS-101</span> Pointers &amp; Linked List
-                    Mock
+                    <span className="font-mono text-[12px]">{step4Sub.code}</span> {step4Meta.title}
                   </h3>
                   <span className="rounded-full border border-[var(--border-subtle)] bg-[var(--bg-card)] px-2 py-0.5 font-mono text-[10.5px] text-[var(--text-muted)]">
                     +0.35 CGPA
@@ -619,11 +666,11 @@ export default function CGPARoadmap() {
                 </div>
                 <div className="mt-2.5 flex items-center justify-between">
                   <span className="text-[11.5px] text-[var(--text-muted)]">
-                    Full timed coding &amp; dry-run set
+                    {step4Meta.subtitle}
                   </span>
                   <button
                     type="button"
-                    onClick={() => openStudyTopic('CS-101', 'Pointers & Dynamic Memory')}
+                    onClick={() => openStudyTopic(step4Sub.code, step4Meta.studyTopic)}
                     className="inline-flex items-center gap-1 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-card)] px-3 py-1 text-[11.5px] font-medium text-[var(--text-secondary)] transition-colors hover:border-[var(--border-strong)] hover:text-[var(--text-primary)]"
                   >
                     Practice →

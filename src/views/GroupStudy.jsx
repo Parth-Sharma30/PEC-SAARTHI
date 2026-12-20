@@ -18,9 +18,10 @@ import {
   X,
   BookOpen,
   Lightbulb,
+  Share2,
 } from 'lucide-react';
 import { useApp } from '../context/AppContext';
-import { PEC_STUDY_DATA, getStudyPack, generateExplanationForQuery } from '../data/pecStudyData';
+import { PEC_STUDY_DATA, generateExplanationForQuery } from '../data/pecStudyData';
 import {
   aiSolveBoard,
   aiRoomSummary,
@@ -28,7 +29,11 @@ import {
   getRoomWsUrl,
 } from '../api/client';
 
-const SUBJECT_CODES = ['PH-101', 'ES-2305', 'CS-101', 'MA-101'];
+const CUSTOM_SUBJECT_VALUE = '__CUSTOM__';
+
+function hasStudyPackFor(code) {
+  return Object.prototype.hasOwnProperty.call(PEC_STUDY_DATA, code);
+}
 
 const CAMPUS_ROOMS = [
   {
@@ -89,7 +94,26 @@ function getTimeLabel() {
 }
 
 function buildInitialMessages(room) {
-  const pack = getStudyPack(room.subjectCode);
+  if (!hasStudyPackFor(room.subjectCode)) {
+    const label = room.subjectName ? `${room.subjectCode} (${room.subjectName})` : room.subjectCode;
+    return [
+      {
+        id: 'msg-1',
+        sender: room.members[0] || 'Student',
+        role: 'student',
+        time: getTimeLabel(),
+        text: `Room ready for ${label}. Share a PDF in Shared PDF & Summary, sketch on the Whiteboard, or tag @Saarthi with your doubts!`,
+      },
+      {
+        id: 'msg-2',
+        sender: '@Saarthi',
+        role: 'ai',
+        time: getTimeLabel(),
+        text: `I'm tuned to ${label}. Ask me any concept, derivation, or numerical with @Saarthi, or click "Ask AI about Board" after sketching.`,
+      },
+    ];
+  }
+  const pack = PEC_STUDY_DATA[room.subjectCode];
   return [
     {
       id: 'msg-1',
@@ -467,7 +491,8 @@ function WhiteboardTab({
 function SharedPdfTab({ room, sharedFiles, sharedSummary, onAddFile, firstName }) {
   const [dragging, setDragging] = useState(false);
   const inputRef = useRef(null);
-  const pack = getStudyPack(room.subjectCode);
+  const hasPack = hasStudyPackFor(room.subjectCode);
+  const pack = hasPack ? PEC_STUDY_DATA[room.subjectCode] : null;
   const latestFile = sharedFiles[0];
 
   function handleFiles(fileList) {
@@ -576,7 +601,9 @@ function SharedPdfTab({ room, sharedFiles, sharedSummary, onAddFile, firstName }
         </div>
 
         <p className="mt-2 text-[13.5px] leading-relaxed text-[var(--text-secondary)]">
-          {sharedSummary?.title || pack.explanation.summary}
+          {sharedSummary?.title ||
+            pack?.explanation.summary ||
+            `Upload a ${room.subjectCode} PDF, lecture slides, or PYQ sheet above to generate a live shared summary for everyone in ${room.code}.`}
         </p>
 
         {sharedSummary?.bullets?.length > 0 && (
@@ -590,33 +617,37 @@ function SharedPdfTab({ room, sharedFiles, sharedSummary, onAddFile, firstName }
           </ul>
         )}
 
-        <div className="mt-4 grid grid-cols-1 gap-2.5 sm:grid-cols-2">
-          {(sharedSummary?.keyFormulas?.length
-            ? sharedSummary.keyFormulas.slice(0, 4).map((expr, i) => ({
-                label: `Key Formula ${i + 1}`,
-                expr,
-              }))
-            : pack.cheatSheet.formulas.slice(0, 4)
-          ).map((f, i) => (
-            <div
-              key={i}
-              className="rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-elevated)]/70 p-3"
-            >
-              <span className="text-[10.5px] font-semibold uppercase tracking-wider text-[var(--accent)]">
-                {f.label}
-              </span>
-              <p className="mt-1 font-mono text-[12px] font-medium text-[var(--text-primary)]">
-                {f.expr}
-              </p>
-            </div>
-          ))}
-        </div>
+        {(sharedSummary?.keyFormulas?.length || pack?.cheatSheet.formulas?.length) > 0 && (
+          <div className="mt-4 grid grid-cols-1 gap-2.5 sm:grid-cols-2">
+            {(sharedSummary?.keyFormulas?.length
+              ? sharedSummary.keyFormulas.slice(0, 4).map((expr, i) => ({
+                  label: `Key Formula ${i + 1}`,
+                  expr,
+                }))
+              : pack.cheatSheet.formulas.slice(0, 4)
+            ).map((f, i) => (
+              <div
+                key={i}
+                className="rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-elevated)]/70 p-3"
+              >
+                <span className="text-[10.5px] font-semibold uppercase tracking-wider text-[var(--accent)]">
+                  {f.label}
+                </span>
+                <p className="mt-1 font-mono text-[12px] font-medium text-[var(--text-primary)]">
+                  {f.expr}
+                </p>
+              </div>
+            ))}
+          </div>
+        )}
 
         <div className="mt-4 flex items-start gap-2 rounded-xl border border-[var(--warning)]/30 bg-[var(--warning)]/8 p-3.5 text-[12.5px] text-[var(--text-primary)]">
           <Lightbulb className="mt-0.5 h-4 w-4 shrink-0 text-[var(--warning)]" />
           <span>
             <strong className="text-[var(--warning)]">Exam Tip: </strong>
-            {sharedSummary?.examTip || pack.explanation.examTip}
+            {sharedSummary?.examTip ||
+              pack?.explanation.examTip ||
+              `Tag @Saarthi in Room Chat with any ${room.subjectCode} topic or drop your syllabus PDF to get grounded page citations.`}
           </span>
         </div>
       </article>
@@ -632,8 +663,8 @@ function GroupQuizTab({
   onScoreChange,
   onQuizComplete,
 }) {
-  const pack = getStudyPack(subjectCode);
-  const quiz = pack.quiz;
+  const hasPack = hasStudyPackFor(subjectCode);
+  const quiz = hasPack ? PEC_STUDY_DATA[subjectCode].quiz : [];
   const [answers, setAnswers] = useState({});
   const [boostSent, setBoostSent] = useState(false);
 
@@ -642,7 +673,7 @@ function GroupQuizTab({
     (sum, q, idx) => sum + (answers[idx] === q.correctIndex ? 1 : 0),
     0
   );
-  const finished = answeredCount === quiz.length;
+  const finished = quiz.length > 0 && answeredCount === quiz.length;
 
   useEffect(() => {
     if (answeredCount > 0 && onScoreChange) {
@@ -672,6 +703,21 @@ function GroupQuizTab({
       .map(([name, score]) => ({ name, score, isMe: name === firstName }))
       .sort((a, b) => b.score - a.score || (a.isMe ? -1 : 1));
   }, [firstName, myScore, remoteLeaderboard]);
+
+  if (!hasPack) {
+    return (
+      <div className="rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-card)] p-8 text-center">
+        <ListChecks className="mx-auto h-7 w-7 text-[var(--text-muted)]" />
+        <h3 className="mt-3 font-serif text-[20px] font-medium text-[var(--text-primary)]">
+          No pre-loaded quiz deck for <span className="font-mono">{subjectCode}</span> yet
+        </h3>
+        <p className="mx-auto mt-1.5 max-w-md text-[13px] leading-relaxed text-[var(--text-secondary)]">
+          Use <span className="font-mono text-[var(--accent)]">@Saarthi</span> in Room Chat for live{' '}
+          {subjectCode} practice questions, or generate a live 5-question quiz in AI Study Room.
+        </p>
+      </div>
+    );
+  }
 
   return (
     <div className="space-y-5">
@@ -800,19 +846,24 @@ function GroupQuizTab({
 
 /* ==================== Main GroupStudy View ==================== */
 export default function GroupStudy() {
-  const { profile, theme, boostCgpa, pendingRoomCode, clearPendingRoomCode } = useApp();
+  const { profile, subjects, theme, boostCgpa, pendingRoomCode, clearPendingRoomCode } = useApp();
   const firstName = (profile.name || 'Parth').trim().split(/\s+/)[0];
+  const studentYear = profile.year || '1st Year';
+  const studentBranch = profile.branch || 'CSE';
+  const defaultSubjectCode = subjects[0]?.code || 'PH-101';
 
   // Lobby state
   const [rooms, setRooms] = useState(CAMPUS_ROOMS);
   const [activeRoom, setActiveRoom] = useState(null);
   const [newRoomName, setNewRoomName] = useState('');
-  const [newRoomSubject, setNewRoomSubject] = useState('PH-101');
+  const [newRoomSubject, setNewRoomSubject] = useState(defaultSubjectCode);
+  const [customRoomSubject, setCustomRoomSubject] = useState('');
   const [joinCode, setJoinCode] = useState('');
 
   // Room workspace state
   const [activeTab, setActiveTab] = useState('whiteboard'); // 'whiteboard' | 'pdf' | 'quiz'
   const [copiedCode, setCopiedCode] = useState(false);
+  const [copiedInvite, setCopiedInvite] = useState(false);
   const [sharedFiles, setSharedFiles] = useState([]);
   const [sharedSummary, setSharedSummary] = useState(null);
   const [messages, setMessages] = useState([]);
@@ -827,12 +878,24 @@ export default function GroupStudy() {
   const chatEndRef = useRef(null);
   const aiTimerRef = useRef(null);
   const copyTimerRef = useRef(null);
+  const inviteTimerRef = useRef(null);
   const wsRef = useRef(null);
+
+  useEffect(() => {
+    if (
+      newRoomSubject !== CUSTOM_SUBJECT_VALUE &&
+      subjects.length > 0 &&
+      !subjects.some((s) => s.code === newRoomSubject)
+    ) {
+      setNewRoomSubject(subjects[0].code);
+    }
+  }, [subjects, newRoomSubject]);
 
   useEffect(() => {
     return () => {
       if (aiTimerRef.current) clearTimeout(aiTimerRef.current);
       if (copyTimerRef.current) clearTimeout(copyTimerRef.current);
+      if (inviteTimerRef.current) clearTimeout(inviteTimerRef.current);
       if (wsRef.current) {
         try {
           wsRef.current.close();
@@ -883,7 +946,15 @@ export default function GroupStudy() {
     let socket = null;
 
     try {
-      socket = new WebSocket(getRoomWsUrl(activeRoom.code, firstName, activeRoom.subjectCode));
+      socket = new WebSocket(
+        getRoomWsUrl(
+          activeRoom.code,
+          firstName,
+          activeRoom.subjectCode,
+          studentYear,
+          studentBranch
+        )
+      );
       wsRef.current = socket;
 
       socket.onopen = () => {
@@ -960,7 +1031,7 @@ export default function GroupStudy() {
       }
       if (wsRef.current === socket) wsRef.current = null;
     };
-  }, [activeRoom, firstName]);
+  }, [activeRoom, firstName, studentYear, studentBranch]);
 
   const sendWs = useCallback((payload) => {
     const ws = wsRef.current;
@@ -1009,24 +1080,32 @@ export default function GroupStudy() {
 
   function handleCreateRoom(e) {
     e.preventDefault();
+    const isCustom = newRoomSubject === CUSTOM_SUBJECT_VALUE;
+    const resolvedCode = isCustom
+      ? customRoomSubject.trim().toUpperCase().replace(/\s+/g, '-')
+      : (newRoomSubject || defaultSubjectCode).trim().toUpperCase();
+    if (!resolvedCode) return;
+    const matchedSubject = subjects.find((s) => s.code.toUpperCase() === resolvedCode);
     const code = generateRoomCode();
     const created = {
       code,
-      name: newRoomName.trim() || `${newRoomSubject} Study Squad`,
-      subjectCode: newRoomSubject,
+      name: newRoomName.trim() || `${resolvedCode} Study Squad`,
+      subjectCode: resolvedCode,
+      subjectName: matchedSubject?.name || '',
       members: [firstName, 'Aarav', 'Riya'],
       onlineCount: 3,
       seededPdf: {
         id: `grp-pdf-${code}`,
-        name: `${newRoomSubject.replace('-', '')}_Official_Pack.pdf`,
+        name: `${resolvedCode.replace(/[^A-Z0-9]/g, '')}_Shared_Notes.pdf`,
         pages: 16,
         size: '2.1 MB',
         uploadedBy: firstName,
       },
     };
-    createRoom({ code, name: created.name, subjectCode: newRoomSubject }).catch(() => {});
+    createRoom({ code, name: created.name, subjectCode: resolvedCode }).catch(() => {});
     setRooms((prev) => [created, ...prev]);
     setNewRoomName('');
+    setCustomRoomSubject('');
     enterRoom(created);
   }
 
@@ -1040,15 +1119,17 @@ export default function GroupStudy() {
       setJoinCode('');
       return;
     }
+    const fallbackCode = subjects[0]?.code || 'PH-101';
     const created = {
       code: normalized,
       name: `Study Room ${normalized}`,
-      subjectCode: 'PH-101',
+      subjectCode: fallbackCode,
+      subjectName: subjects[0]?.name || '',
       members: [firstName, 'Aarav'],
       onlineCount: 2,
       seededPdf: {
         id: `grp-pdf-${normalized}`,
-        name: 'PH101_Shared_Notes.pdf',
+        name: `${fallbackCode.replace(/[^A-Z0-9]/g, '')}_Shared_Notes.pdf`,
         pages: 14,
         size: '1.9 MB',
         uploadedBy: 'Aarav',
@@ -1071,6 +1152,26 @@ export default function GroupStudy() {
     copyTimerRef.current = setTimeout(() => setCopiedCode(false), 1800);
   }
 
+  async function handleCopyInvite() {
+    if (!activeRoom) return;
+    const baseUrl =
+      typeof window !== 'undefined'
+        ? `${window.location.origin}${window.location.pathname}`
+        : '';
+    const inviteUrl = baseUrl
+      ? `${baseUrl}?room=${encodeURIComponent(activeRoom.code)}`
+      : activeRoom.code;
+    const inviteText = `Join my PEC-SAARTHI ${activeRoom.subjectCode} study room "${activeRoom.name}"! Room Code: ${activeRoom.code}\n${inviteUrl}`;
+    try {
+      await navigator.clipboard.writeText(inviteText);
+    } catch {
+      // Ignore clipboard restriction
+    }
+    setCopiedInvite(true);
+    if (inviteTimerRef.current) clearTimeout(inviteTimerRef.current);
+    inviteTimerRef.current = setTimeout(() => setCopiedInvite(false), 1500);
+  }
+
   function handleSendChat(e) {
     e.preventDefault();
     const text = chatInput.trim();
@@ -1088,7 +1189,12 @@ export default function GroupStudy() {
     setChatInput('');
 
     // If WebSocket is open, server broadcasts chat + handles @Saarthi AI reply for everyone
-    const sentLive = sendWs({ type: 'chat', ...msgObj });
+    const sentLive = sendWs({
+      type: 'chat',
+      ...msgObj,
+      studentYear,
+      studentBranch,
+    });
     if (sentLive) {
       if (mentionsAi) setAiThinking(true);
       return;
@@ -1101,6 +1207,20 @@ export default function GroupStudy() {
       setAiThinking(true);
       if (aiTimerRef.current) clearTimeout(aiTimerRef.current);
       aiTimerRef.current = setTimeout(() => {
+        if (!hasStudyPackFor(activeRoom.subjectCode)) {
+          setMessages((prev) => [
+            ...prev,
+            {
+              id: `ai-${Date.now()}`,
+              sender: '@Saarthi',
+              role: 'ai',
+              time: getTimeLabel(),
+              text: `Backend is offline — start the FastAPI server for live ${studentYear} ${studentBranch} @Saarthi replies in ${activeRoom.subjectCode}, or upload your notes in Shared PDF & Summary.`,
+            },
+          ]);
+          setAiThinking(false);
+          return;
+        }
         const exp = generateExplanationForQuery(
           activeRoom.subjectCode,
           cleanedQuery,
@@ -1128,7 +1248,8 @@ export default function GroupStudy() {
 
   async function handleAskAiAboutBoard(snapshotUrl, strokeCount) {
     if (!activeRoom) return;
-    const pack = getStudyPack(activeRoom.subjectCode);
+    const roomSubjectCode = activeRoom.subjectCode;
+    const pack = hasStudyPackFor(roomSubjectCode) ? PEC_STUDY_DATA[roomSubjectCode] : null;
     setMessages((prev) => [
       ...prev,
       {
@@ -1149,7 +1270,7 @@ export default function GroupStudy() {
           sender: '@Saarthi',
           role: 'ai',
           time: getTimeLabel(),
-          text: `The board looks blank right now — sketch your ${pack.code} circuit, vector diagram, or derivation steps and click "Ask AI about Board" again!`,
+          text: `The board looks blank right now — sketch your ${roomSubjectCode} circuit, vector diagram, or derivation steps and click "Ask AI about Board" again!`,
         },
       ]);
       return;
@@ -1158,10 +1279,12 @@ export default function GroupStudy() {
     setAiThinking(true);
     try {
       const res = await aiSolveBoard({
-        subjectCode: activeRoom.subjectCode,
+        subjectCode: roomSubjectCode,
         roomName: activeRoom.name,
         imageDataUrl: snapshotUrl,
         question: 'Review this sketched diagram or derivation and suggest corrections or next steps.',
+        studentYear,
+        studentBranch,
       });
       setMessages((prev) => [
         ...prev,
@@ -1170,7 +1293,7 @@ export default function GroupStudy() {
           sender: '@Saarthi',
           role: 'ai',
           time: getTimeLabel(),
-          text: res?.reply || `Reviewed ${strokeCount} strokes for ${pack.code}.`,
+          text: res?.reply || `Reviewed ${strokeCount} strokes for ${roomSubjectCode}.`,
         },
       ]);
     } catch {
@@ -1181,7 +1304,9 @@ export default function GroupStudy() {
           sender: '@Saarthi',
           role: 'ai',
           time: getTimeLabel(),
-          text: `Board snapshot captured (${strokeCount} strokes). In ${pack.code}, verify your key relation (${pack.cheatSheet.formulas[0]?.expr}) and sign conventions. Start FastAPI for live Gemini Vision review.`,
+          text: pack
+            ? `Board snapshot captured (${strokeCount} strokes). In ${roomSubjectCode}, verify your key relation (${pack.cheatSheet.formulas[0]?.expr}) and sign conventions. Start FastAPI for live Gemini Vision review.`
+            : `Board snapshot captured (${strokeCount} strokes) for ${roomSubjectCode} (${studentYear} ${studentBranch}). Start the FastAPI server for live Gemini Vision review.`,
         },
       ]);
     } finally {
@@ -1291,18 +1416,34 @@ export default function GroupStudy() {
                   onChange={(e) => setNewRoomSubject(e.target.value)}
                   className="w-full rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-3.5 py-2.5 font-mono text-[13px] font-medium text-[var(--text-primary)] outline-none focus:border-[var(--accent)]"
                 >
-                  {SUBJECT_CODES.map((code) => (
-                    <option key={code} value={code}>
-                      {code} — {PEC_STUDY_DATA[code]?.name}
-                    </option>
-                  ))}
+                  {subjects.length > 0 ? (
+                    subjects.map((sub) => (
+                      <option key={sub.code} value={sub.code}>
+                        {sub.code} — {sub.name}
+                      </option>
+                    ))
+                  ) : (
+                    <option value="PH-101">PH-101 — Engineering Physics</option>
+                  )}
+                  <option value={CUSTOM_SUBJECT_VALUE}>Custom subject code...</option>
                 </select>
+                {newRoomSubject === CUSTOM_SUBJECT_VALUE && (
+                  <input
+                    type="text"
+                    value={customRoomSubject}
+                    onChange={(e) => setCustomRoomSubject(e.target.value.toUpperCase())}
+                    placeholder="e.g., MEN-5001, ECN-3001"
+                    maxLength={24}
+                    className="mt-2.5 w-full rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-3.5 py-2.5 font-mono text-[13px] uppercase tracking-wider text-[var(--text-primary)] placeholder-[var(--text-muted)] outline-none transition-colors focus:border-[var(--accent)]"
+                  />
+                )}
               </div>
             </div>
 
             <button
               type="submit"
-              className="mt-6 inline-flex w-full items-center justify-center gap-1.5 rounded-xl bg-[var(--accent)] px-4 py-2.5 text-sm font-medium text-white transition-colors hover:bg-[var(--accent-hover)]"
+              disabled={newRoomSubject === CUSTOM_SUBJECT_VALUE && !customRoomSubject.trim()}
+              className="mt-6 inline-flex w-full items-center justify-center gap-1.5 rounded-xl bg-[var(--accent)] px-4 py-2.5 text-sm font-medium text-white transition-colors hover:bg-[var(--accent-hover)] disabled:cursor-not-allowed disabled:opacity-45"
             >
               Create Room →
             </button>
@@ -1367,6 +1508,9 @@ export default function GroupStudy() {
                     <span className="rounded-full border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-2.5 py-0.5 font-mono text-[11px] font-medium text-[var(--text-secondary)]">
                       {room.code}
                     </span>
+                    <span className="rounded-full border border-[var(--border-subtle)] bg-[var(--bg-card)] px-2 py-0.5 font-mono text-[10.5px] font-medium text-[var(--accent)]">
+                      {room.subjectCode}
+                    </span>
                   </div>
                   <p className="mt-1 text-xs text-[var(--text-muted)]">
                     {room.members.join(', ')}
@@ -1411,7 +1555,7 @@ export default function GroupStudy() {
           <button
             type="button"
             onClick={handleCopyCode}
-            title="Copy invite code"
+            title="Copy room code"
             className="inline-flex items-center gap-1.5 rounded-full border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-2.5 py-1 font-mono text-[11px] font-medium text-[var(--text-secondary)] transition-colors hover:border-[var(--accent)]/50 hover:text-[var(--accent)]"
           >
             {copiedCode ? (
@@ -1423,6 +1567,25 @@ export default function GroupStudy() {
               <>
                 {activeRoom.code}
                 <Copy className="h-3 w-3" />
+              </>
+            )}
+          </button>
+
+          <button
+            type="button"
+            onClick={handleCopyInvite}
+            title="Copy invite message & link"
+            className="inline-flex items-center gap-1.5 rounded-full border border-[var(--border-subtle)] bg-[var(--bg-card)] px-2.5 py-1 text-[11.5px] font-medium text-[var(--text-secondary)] transition-colors hover:border-[var(--accent)]/50 hover:text-[var(--accent)]"
+          >
+            {copiedInvite ? (
+              <>
+                <Check className="h-3 w-3 text-[var(--success)]" />
+                <span className="text-[var(--success)]">Copied</span>
+              </>
+            ) : (
+              <>
+                <Share2 className="h-3 w-3" />
+                <span>Copy Invite</span>
               </>
             )}
           </button>

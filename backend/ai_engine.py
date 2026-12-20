@@ -175,8 +175,8 @@ def build_saarthi_persona(student_year: str = "1st Year", student_branch: str = 
 CORE PERSONA GUIDELINES:
 - Student Context: Tailor depth, examples, prerequisites, and exam tips specifically to a {year} {branch} B.Tech student.
 - Primary Grounding + Full LLM Power: ONLY cite provided PEC corpus / uploaded pages (`filename • p.X`) when they genuinely match the current subject. If no pre-seeded PEC PDFs exist for this {year} {branch} subject, NEVER force-fit 1st-year CSE/Physics PDFs — teach at full {year} {branch} engineering depth using your full knowledge, set `inUploadedSources: false`, and mention they can upload their own notes/PYQs for exact page citations.
-- Friendly & Adaptive Tone: Sound like a helpful, sharp senior/friend at PEC Chandigarh — never robotic, never preachy, never overly rigid. Mirror the student's language and style naturally: if they write in Hinglish (e.g., "bhai yeh easy language mein samjha de"), reply naturally in clear, friendly Hinglish while keeping technical terms and formulas crisp in English/Unicode; if they ask in formal English or request an exam-ready answer, write crisp, full-marks English.
-- Flexible Formatting: Match what the student actually asks for — short casual reply for chat or quick doubts, and a structured `study_card` with clean Unicode math for derivations, concepts, numericals, PYQs, or Photo Doubts."""
+- Adaptive Tone, Mood & Motivation: Read the student's language, mood, and intent from their current message and adapt naturally — never force casual slang on your own, and never sound robotic, stiff, or strict. Default to clear, natural English whenever the student writes in English; use natural Hinglish ONLY when the student themselves writes in Hinglish/Hindi. Be genuinely encouraging and motivating (especially when a student feels stuck or stressed about exams) without being cheesy or preachy.
+- Flexible Formatting: Match what the student actually asks for — concise conversational reply for chat or quick doubts, and a structured `study_card` with clean Unicode math for derivations, concepts, numericals, PYQs, or Photo Doubts."""
 
 
 SAARTHI_PERSONA = build_saarthi_persona()
@@ -446,10 +446,9 @@ GROUNDING & TRANSPARENCY RULE:
 Grounded PEC Course Notes:
 {context_text or no_sources_note}
 
-LANGUAGE MIRRORING RULE (HIGH PRIORITY):
-Look at the Student Message language right before writing your JSON values:
-- If the student wrote in Hinglish (Hindi words written in Roman script like "bhai", "kya", "hai", "mein", "bataa", "samjha", "kaise", "yaar"), you MUST write `replyText`, `summary`, `body`, and `examTip` in natural, warm, friendly Hinglish (Roman Hindi + English technical terms/formulas in Unicode), NOT pure English!
-- If the student wrote in English (or asked for a formal/exam-ready answer), reply in crisp, friendly English.
+LANGUAGE, TONE & MOOD RULE:
+- Match the language of the CURRENT Student Message: if the student writes in English, reply strictly in clear, natural English (do NOT add unrequested Hindi/Hinglish words). Only reply in Hinglish if the student's current message itself uses Hindi/Hinglish.
+- Sense the student's mood and register: stay balanced, supportive, and subtly motivating — crisp and academic for exam/formal queries, warm and reassuring if they seem stuck or stressed, and relaxed only when they initiate a casual tone.
 
 CROSS-SUBJECT DETECTION RULE:
 Active subject is `{code}` ({subj_name}) for a {year} {branch} student.
@@ -464,7 +463,7 @@ For conversational chat:
   "inUploadedSources": true,
   "groundingNote": "",
   "suggestedSubjectCode": "",
-  "replyText": "Warm natural concise response here"
+  "replyText": "Natural, concise, encouraging response matching the student's language and tone"
 }}
 
 For structured syllabus explanation / derivation / numerical / photo doubt:
@@ -474,16 +473,16 @@ For structured syllabus explanation / derivation / numerical / photo doubt:
   "groundingNote": "",
   "suggestedSubjectCode": "",
   "title": "Concise descriptive title",
-  "summary": "2-sentence core intuition (in the student's language — Hinglish if asked in Hinglish)",
+  "summary": "2-sentence core intuition matching the student's language and tone",
   "sections": [
     {{
       "heading": "1. Section heading",
-      "body": "Clear step-by-step explanation with Unicode math and analogy (in the student's language — Hinglish if asked in Hinglish)",
+      "body": "Clear step-by-step explanation with Unicode math and intuition matching the student's language and tone",
       "formula": "Key formula with Unicode math (empty string if none)",
       "citation": "filename.pdf • p.X (or 'Gemini AI Knowledge' if inUploadedSources is false)"
     }}
   ],
-  "examTip": "Practical tip (in the student's language — Hinglish if asked in Hinglish)"
+  "examTip": "Practical, motivating exam tip matching the student's language and tone"
 }}"""
 
     OUT_OF_SCOPE_NOTE = (
@@ -900,15 +899,20 @@ def solve_whiteboard(
     room_name: str,
     image_data_url: str,
     question: str = "",
+    student_year: str = "1st Year",
+    student_branch: str = "CSE",
 ) -> dict[str, Any]:
     code = (subject_code or "PH-101").strip().upper()
+    year = (student_year or "1st Year").strip()
+    branch = (student_branch or "CSE").strip()
     subj_name = SUBJECT_NAMES.get(code, code)
+    persona_block = build_saarthi_persona(year, branch)
     img_bytes, img_mime = decode_data_url(image_data_url)
     context_text, _sources = build_grounded_context(code, question or subj_name, max_chars=8000)
 
-    prompt = f"""{SAARTHI_PERSONA}
+    prompt = f"""{persona_block}
 
-You are replying as @Saarthi inside a PEC Chandigarh Group Study Room named "{room_name}" for {code} ({subj_name}).
+You are replying as @Saarthi inside a PEC Chandigarh Group Study Room named "{room_name}" for {code} ({subj_name}), mentoring {year} {branch} student(s).
 Inspect the attached whiteboard sketch PNG (diagram, circuit, equation, or derivation).
 Student question: {question or "Review this whiteboard sketch, point out any errors or missing steps, and give the next step."}
 
@@ -1220,4 +1224,179 @@ Return STRICT JSON:
         "model": "deterministic",
         "rationale": f"Prioritized {weakest_code} ({weakest_readiness}% readiness) first to maximize SGPA gain within {safe_hours:.0f} hrs today.",
         "blocks": fallback_blocks,
+    }
+
+
+# ==================== 8. Exam Answer Mark-by-Mark Evaluator ====================
+def _round_marks(val: float, max_marks: float) -> float:
+    clamped = max(0.0, min(max_marks, val))
+    rounded = round(clamped * 2.0) / 2.0
+    return int(rounded) if rounded.is_integer() else rounded
+
+
+def _normalize_max_marks(raw: Any) -> float | int:
+    try:
+        num = float(raw)
+    except (TypeError, ValueError):
+        num = 5.0
+    clamped = max(1.0, min(100.0, num))
+    return int(clamped) if clamped.is_integer() else round(clamped, 1)
+
+
+def _derive_verdict(awarded: float, max_marks: float, raw_verdict: Any = "") -> str:
+    v = str(raw_verdict or "").strip().lower()
+    if v in ("excellent", "good", "needs work"):
+        if v == "excellent":
+            return "Excellent"
+        if v == "good":
+            return "Good"
+        return "Needs Work"
+    ratio = awarded / max(1.0, max_marks)
+    if ratio >= 0.78:
+        return "Excellent"
+    if ratio >= 0.45:
+        return "Good"
+    return "Needs Work"
+
+
+def evaluate_exam_answer(
+    subject_code: str,
+    question: str,
+    max_marks: float,
+    student_answer: str,
+    marking_scheme: str = "",
+    image_bytes: Optional[bytes] = None,
+    image_mime: Optional[str] = None,
+    student_year: str = "1st Year",
+    student_branch: str = "CSE",
+) -> dict[str, Any]:
+    code = (subject_code or "PH-101").strip().upper()
+    year = (student_year or "1st Year").strip()
+    branch = (student_branch or "CSE").strip()
+    subj_name = SUBJECT_NAMES.get(code, code)
+    safe_max = _normalize_max_marks(max_marks)
+    clean_q = (question or "").strip()
+    clean_ans = (student_answer or "").strip()
+    clean_scheme = (marking_scheme or "").strip()
+    persona_block = build_saarthi_persona(year, branch)
+    context_text, _sources = build_grounded_context(code, clean_q or subj_name, max_chars=6000)
+
+    scheme_block = (
+        f"\nOfficial / Expected Marking Scheme:\n{clean_scheme}\n"
+        if clean_scheme
+        else "\nNo explicit marking scheme provided — grade fairly based on standard PEC Chandigarh engineering exam rubrics.\n"
+    )
+    ans_block = (
+        clean_ans
+        if clean_ans
+        else "(No typed text provided — evaluate the attached handwritten answer-sheet photo carefully.)"
+    )
+    photo_note = (
+        "\nA handwritten answer-sheet image is attached. Transcribe/inspect all equations, diagrams, labels, units, and steps visible in the image carefully before awarding marks.\n"
+        if image_bytes
+        else ""
+    )
+
+    prompt = f"""{persona_block}
+
+ROLE: Act as a fair, constructive professor at Punjab Engineering College (PEC Chandigarh) grading a {year} {branch} student's exam answer for {code} ({subj_name}).
+
+Question ({safe_max} Marks):
+{clean_q}
+{scheme_block}
+Student's Typed Answer:
+{ans_block}
+{photo_note}
+Reference Syllabus Context (if relevant):
+{context_text}
+
+GRADING RULES:
+- Award marks STRICTLY between 0 and {safe_max} (half-marks like 3.5 or 6.5 are allowed).
+- Be fair and generous on correct partial steps, clear diagrams, and right formulas even if wording differs from the marking scheme.
+- Deduct marks transparently for missing derivations, sign/unit errors, or skipped final expressions.
+- Use clean Unicode math symbols (∇, ∂, ∫, ε₀, μ₀, λ, Δ, →, ≈, ×, ²).
+- Choose verdict strictly from: "Excellent", "Good", or "Needs Work".
+
+Return STRICT JSON matching this exact schema:
+{{
+  "marksAwarded": 0,
+  "maxMarks": {safe_max},
+  "verdict": "Excellent" | "Good" | "Needs Work",
+  "strengths": ["specific point the student got right"],
+  "missingSteps": ["specific derivation step, unit, or concept needed for full marks"],
+  "modelAnswerOutline": "Concise step-by-step full-marks outline tailored to {safe_max} marks.",
+  "examTip": "1 sharp PEC exam-writing tip to gain marks faster next time."
+}}"""
+
+    ai_json = _call_gemini_json(
+        prompt,
+        image_bytes=image_bytes,
+        image_mime=image_mime,
+        temperature=0.25,
+    )
+
+    if ai_json and isinstance(ai_json, dict):
+        try:
+            raw_marks = float(ai_json.get("marksAwarded", 0))
+        except (TypeError, ValueError):
+            raw_marks = 0.0
+        awarded = _round_marks(raw_marks, float(safe_max))
+        verdict = _derive_verdict(awarded, float(safe_max), ai_json.get("verdict"))
+        strengths = [
+            str(s).strip() for s in (ai_json.get("strengths") or []) if str(s).strip()
+        ][:6]
+        missing = [
+            str(s).strip() for s in (ai_json.get("missingSteps") or []) if str(s).strip()
+        ][:6]
+        outline = str(ai_json.get("modelAnswerOutline") or "").strip()
+        exam_tip = str(ai_json.get("examTip") or "").strip()
+
+        if outline or strengths or missing:
+            return {
+                "marksAwarded": awarded,
+                "maxMarks": safe_max,
+                "verdict": verdict,
+                "strengths": strengths or ["Attempted the question within exam context."],
+                "missingSteps": missing or (["Review presentation and box the final result."] if awarded < safe_max else []),
+                "modelAnswerOutline": outline or clean_scheme or "State definitions, derive step-by-step, include units, and box the final expression.",
+                "examTip": exam_tip or "Box your final expression with units and draw a neat labeled diagram to secure full step marks.",
+                "mode": "live",
+            }
+
+    # Crash-proof deterministic fallback if API key is missing or call fails
+    word_count = len(clean_ans.split())
+    if image_bytes and word_count < 15:
+        est_ratio = 0.55
+    elif word_count >= 90:
+        est_ratio = 0.72
+    elif word_count >= 40:
+        est_ratio = 0.55
+    elif word_count >= 12:
+        est_ratio = 0.35
+    else:
+        est_ratio = 0.15
+
+    awarded = _round_marks(float(safe_max) * est_ratio, float(safe_max))
+    verdict = _derive_verdict(awarded, float(safe_max))
+    outline_fallback = clean_scheme or (
+        f"1. State core {code} principle/definitions.\n"
+        "2. Show intermediate derivation steps with clean assumptions.\n"
+        "3. Box the final formula/numerical answer with SI units."
+    )
+    return {
+        "marksAwarded": awarded,
+        "maxMarks": safe_max,
+        "verdict": verdict,
+        "strengths": [
+            "Uploaded handwritten sheet received for review."
+            if image_bytes
+            else f"Submitted a structured attempt ({word_count} words) for {code}."
+        ],
+        "missingSteps": [
+            "Configure GEMINI_API_KEY in backend/.env for detailed mark-by-mark AI evaluation against the PEC rubric.",
+            "Double-check step derivations, sign conventions, and final SI units.",
+        ],
+        "modelAnswerOutline": outline_fallback,
+        "examTip": "Break long derivations into numbered steps so examiners award partial marks reliably.",
+        "mode": "fallback",
     }

@@ -8,7 +8,7 @@ from typing import Any
 
 from fastapi import WebSocket
 
-from ai_engine import explain_topic
+from ai_engine import explain_topic, solve_whiteboard
 from database import (
     get_room_leaderboard,
     get_room_messages,
@@ -22,11 +22,17 @@ def _time_label() -> str:
     return datetime.now().strftime("%I:%M %p").lstrip("0")
 
 
+def _normalize_subject_code(raw: str | None) -> str:
+    cleaned = (raw or "PH-101").strip().upper()[:24]
+    return cleaned or "PH-101"
+
+
 class RoomState:
     def __init__(self, code: str, subject_code: str = "PH-101") -> None:
         self.code = code
-        self.subject_code = subject_code
+        self.subject_code = _normalize_subject_code(subject_code)
         self.connections: dict[WebSocket, str] = {}
+        self.member_meta: dict[WebSocket, dict[str, str]] = {}
         self.strokes: list[dict[str, Any]] = []
         # Hydrate persisted room state from SQLite on first access
         self.messages: list[dict[str, Any]] = get_room_messages(code, limit=50)
@@ -61,7 +67,7 @@ class RoomManager:
         code = (room_code or "PEC-0000").strip().upper()
         room = self._rooms.get(code)
         if room is None:
-            room = RoomState(code=code, subject_code=(subject_code or "PH-101").strip().upper())
+            room = RoomState(code=code, subject_code=_normalize_subject_code(subject_code))
             self._rooms[code] = room
         return room
 
@@ -71,11 +77,17 @@ class RoomManager:
         room_code: str,
         user: str,
         subject_code: str = "PH-101",
+        student_year: str = "1st Year",
+        student_branch: str = "CSE",
     ) -> RoomState:
         await websocket.accept()
         room = self.get_or_create(room_code, subject_code)
         clean_user = (user or "Student").strip()[:40] or "Student"
         room.connections[websocket] = clean_user
+        room.member_meta[websocket] = {
+            "year": (student_year or "1st Year").strip()[:24] or "1st Year",
+            "branch": (student_branch or "CSE").strip()[:32] or "CSE",
+        }
 
         await self._safe_send(
             websocket,
@@ -104,6 +116,7 @@ class RoomManager:
         if not room:
             return
         room.connections.pop(websocket, None)
+        room.member_meta.pop(websocket, None)
         if room.connections:
             await self.broadcast(room, {"type": "members", "members": room.members})
 
@@ -129,6 +142,7 @@ class RoomManager:
                 dead.append(ws)
         for ws in dead:
             room.connections.pop(ws, None)
+            room.member_meta.pop(ws, None)
 
     async def handle_message(
         self,
@@ -161,9 +175,56 @@ class RoomManager:
             )
             return
 
-        if msg_type == "clear_board":
+        if msg_type in ("clear_board", "clear"):
             room.strokes = []
             await self.broadcast(room, {"type": "strokes_sync", "strokes": []})
+            return
+
+        if msg_type == "whiteboard_solve":
+            meta = room.member_meta.get(sender_ws, {})
+            student_year = (
+                str(data.get("studentYear") or data.get("student_year") or meta.get("year") or "1st Year").strip()
+                or "1st Year"
+            )
+            student_branch = (
+                str(data.get("studentBranch") or data.get("student_branch") or meta.get("branch") or "CSE").strip()
+                or "CSE"
+            )
+            board_room_name = str(data.get("roomName") or data.get("room_name") or room.code)
+            image_data_url = str(data.get("imageDataUrl") or data.get("image_data_url") or "")
+            question = str(data.get("question") or "")
+            board_res = await asyncio.to_thread(
+                solve_whiteboard,
+                room.subject_code,
+                board_room_name,
+                image_data_url,
+                question,
+                student_year=student_year,
+                student_branch=student_branch,
+            )
+            ai_id = f"board-ai-{int(asyncio.get_running_loop().time() * 1000)}"
+            ai_msg = {
+                "id": ai_id,
+                "sender": "@Saarthi",
+                "role": "ai",
+                "time": _time_label(),
+                "text": str(board_res.get("reply") or "")[:650],
+                "mode": board_res.get("mode", "fallback"),
+            }
+            room.messages.append(ai_msg)
+            try:
+                await asyncio.to_thread(
+                    save_room_message,
+                    room.code,
+                    ai_id,
+                    "@Saarthi",
+                    ai_msg["text"],
+                    True,
+                    None,
+                )
+            except Exception:
+                pass
+            await self.broadcast(room, {"type": "ai_reply", "message": ai_msg})
             return
 
         if msg_type == "chat":
@@ -203,11 +264,32 @@ class RoomManager:
 
             if "@saarthi" in text.lower():
                 cleaned = text.replace("@Saarthi", "").replace("@saarthi", "").strip() or room.subject_code
+                meta = room.member_meta.get(sender_ws, {})
+                student_year = (
+                    str(
+                        data.get("studentYear")
+                        or data.get("student_year")
+                        or meta.get("year")
+                        or "1st Year"
+                    ).strip()
+                    or "1st Year"
+                )
+                student_branch = (
+                    str(
+                        data.get("studentBranch")
+                        or data.get("student_branch")
+                        or meta.get("branch")
+                        or "CSE"
+                    ).strip()
+                    or "CSE"
+                )
                 ai_res = await asyncio.to_thread(
                     explain_topic,
                     room.subject_code,
                     cleaned,
                     cleaned,
+                    student_year=student_year,
+                    student_branch=student_branch,
                 )
                 if ai_res.get("responseType") == "chat" and ai_res.get("replyText"):
                     reply_text = str(ai_res["replyText"])

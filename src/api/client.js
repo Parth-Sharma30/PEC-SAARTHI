@@ -173,7 +173,14 @@ export function aiCheatSheet({
   }, 35000);
 }
 
-export function aiSolveBoard({ subjectCode, roomName, imageDataUrl, question = '' }) {
+export function aiSolveBoard({
+  subjectCode,
+  roomName,
+  imageDataUrl,
+  question = '',
+  studentYear = '1st Year',
+  studentBranch = 'CSE',
+}) {
   return requestJson('/api/ai/solve-board', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
@@ -182,6 +189,8 @@ export function aiSolveBoard({ subjectCode, roomName, imageDataUrl, question = '
       room_name: roomName,
       image_data_url: imageDataUrl,
       question,
+      student_year: studentYear || '1st Year',
+      student_branch: studentBranch || 'CSE',
     }),
   }, 35000);
 }
@@ -220,10 +229,42 @@ export function aiTimetable({
   );
 }
 
-export function getRoomWsUrl(roomCode, userName = 'Student', subjectCode = 'PH-101') {
+export function aiEvaluateAnswer({
+  subjectCode,
+  question,
+  maxMarks = 5,
+  studentAnswer = '',
+  markingScheme = '',
+  imageFile = null,
+  studentYear = '1st Year',
+  studentBranch = 'CSE',
+}) {
+  const form = new FormData();
+  form.append('subject_code', subjectCode || 'PH-101');
+  form.append('question', question || '');
+  form.append('max_marks', String(Number(maxMarks) || 5));
+  form.append('student_answer', studentAnswer || '');
+  form.append('marking_scheme', markingScheme || '');
+  form.append('student_year', studentYear || '1st Year');
+  form.append('student_branch', studentBranch || 'CSE');
+  if (imageFile) {
+    form.append('image', imageFile);
+  }
+  return requestJson('/api/ai/evaluate-answer', { method: 'POST', body: form }, 35000);
+}
+
+export function getRoomWsUrl(
+  roomCode,
+  userName = 'Student',
+  subjectCode = 'PH-101',
+  studentYear = '1st Year',
+  studentBranch = 'CSE'
+) {
   const params = new URLSearchParams({
     user: userName || 'Student',
     subject: subjectCode || 'PH-101',
+    year: studentYear || '1st Year',
+    branch: studentBranch || 'CSE',
   });
   return `${WS_BASE}/ws/room/${encodeURIComponent(roomCode)}?${params.toString()}`;
 }
@@ -266,5 +307,64 @@ export function authMe(tokenOverride = '') {
       headers: { Authorization: `Bearer ${token}` },
     },
     6000
+  );
+}
+
+export function fetchCommunityNotes({
+  year = '',
+  branch = '',
+  subjectCode = '',
+  docType = '',
+  q = '',
+} = {}) {
+  const params = new URLSearchParams();
+  if (year && year !== 'All') params.set('year', year);
+  if (branch && branch !== 'All') params.set('branch', branch);
+  if (subjectCode && subjectCode !== 'All') params.set('subject_code', subjectCode);
+  if (docType && docType !== 'All') params.set('doc_type', docType);
+  if (q && q.trim()) params.set('q', q.trim());
+  const qs = params.toString() ? `?${params.toString()}` : '';
+  return requestJson(`/api/community/notes${qs}`, { method: 'GET' }, 8000);
+}
+
+export function publishCommunityNote({
+  title,
+  subjectCode,
+  year = '1st Year',
+  branch = 'CSE',
+  docType = 'Notes',
+  uploaderName = 'PEC Student',
+  description = '',
+  fullText = '',
+  file = null,
+}) {
+  const form = new FormData();
+  form.append('title', title || '');
+  form.append('subject_code', subjectCode || 'PH-101');
+  form.append('year', year || '1st Year');
+  form.append('branch', branch || 'CSE');
+  form.append('doc_type', docType || 'Notes');
+  form.append('uploader_name', uploaderName || 'PEC Student');
+  form.append('description', description || '');
+  form.append('full_text', fullText || '');
+  if (file) {
+    form.append('file', file);
+  }
+  return requestJson('/api/community/notes', { method: 'POST', body: form }, 25000);
+}
+
+export function upvoteCommunityNote(noteId) {
+  return requestJson(
+    `/api/community/notes/${encodeURIComponent(noteId)}/upvote`,
+    { method: 'POST' },
+    6000
+  );
+}
+
+export function importCommunityNote(noteId) {
+  return requestJson(
+    `/api/community/notes/${encodeURIComponent(noteId)}/import`,
+    { method: 'POST' },
+    25000
   );
 }

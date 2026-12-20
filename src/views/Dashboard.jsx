@@ -2,43 +2,28 @@ import { useState } from 'react';
 import { ArrowRight, Check } from 'lucide-react';
 import { useApp } from '../context/AppContext';
 
-const QUICK_SUGGESTIONS = [
-  { label: 'PH-101 PYQs', subjectCode: 'PH-101', topic: 'PH-101 Most Repeated PYQs' },
-  {
-    label: 'End-Sem Formula Sheet',
-    subjectCode: 'PH-101',
-    topic: 'End-Sem Formula Sheet Summary',
-  },
-  {
-    label: 'High-Yield Topics',
-    subjectCode: 'ES-2305',
-    topic: 'High-Yield Exam Topics Breakdown',
-  },
-];
-
-const PYQ_ALERTS = [
-  {
-    id: 'alert-1',
-    subjectCode: 'PH-101',
+const SEM1_PYQ_ALERTS = {
+  'PH-101': {
     topic: "Maxwell's Equations",
     frequency: '75% • Unit 2',
     note: 'Asked in 4 of the last 5 End-Sem papers (8–10 marks derivation).',
   },
-  {
-    id: 'alert-2',
-    subjectCode: 'ES-2305',
+  'ES-2305': {
     topic: 'Network Theorems',
     frequency: '68% • Unit 1',
     note: "Thevenin's & Norton's equivalent numericals appear nearly every year.",
   },
-  {
-    id: 'alert-3',
-    subjectCode: 'CS-101',
-    topic: 'Pointers & Linked Lists',
+  'CS-101': {
+    topic: 'Python, Recursion & Sorting',
     frequency: '72% • Unit 3',
-    note: 'Output tracing & dynamic node insertion carry high weight.',
+    note: 'Recursive tracing, sorting dry-runs, and Python GUI/NumPy problems carry high weight.',
   },
-];
+  'MA-101': {
+    topic: 'Eigenvalues & Multiple Integrals',
+    frequency: '70% • Unit 2',
+    note: 'Diagonalization and double/triple integral order-change appear regularly.',
+  },
+};
 
 function getDaysUntilExam(examDate) {
   if (!examDate || typeof examDate !== 'string' || !examDate.trim()) return null;
@@ -86,6 +71,53 @@ export default function Dashboard() {
 
   const scheduleRows = todayBlocks.slice(0, 4);
 
+  const primarySub = subjects[0] || { code: 'PH-101', name: 'Engineering Physics' };
+  const secondarySub = subjects[1] || primarySub;
+
+  const quickSuggestions = [
+    {
+      label: `${primarySub.code} PYQs`,
+      subjectCode: primarySub.code,
+      topic: `${primarySub.code} Most Repeated PYQs`,
+    },
+    {
+      label: `${primarySub.code} Formula Sheet`,
+      subjectCode: primarySub.code,
+      topic: `${primarySub.name} End-Sem Formula Sheet Summary`,
+    },
+    {
+      label: `${secondarySub.code} High-Yield Topics`,
+      subjectCode: secondarySub.code,
+      topic: `${secondarySub.name} High-Yield Exam Topics Breakdown`,
+    },
+  ];
+
+  const priorityAlerts = [...subjects]
+    .sort((a, b) => a.readiness - b.readiness)
+    .slice(0, 3)
+    .map((sub, idx) => {
+      const preset = SEM1_PYQ_ALERTS[sub.code];
+      if (preset) {
+        return {
+          id: `alert-${sub.code}-${idx}`,
+          subjectCode: sub.code,
+          ...preset,
+        };
+      }
+      return {
+        id: `alert-${sub.code}-${idx}`,
+        subjectCode: sub.code,
+        topic: `${sub.name} High-Yield PYQs`,
+        frequency: `${sub.readiness}% Ready • ${sub.credits || 4} Cr`,
+        note: `Lowest readiness in your ${profile.year} ${profile.branch} stack — prioritize core derivations and numericals.`,
+      };
+    });
+
+  const quickAskPlaceholder =
+    subjects.length >= 2
+      ? `What would you like to study today? (e.g., ${primarySub.name}, ${secondarySub.name}...)`
+      : `What would you like to study in ${primarySub.name} today?`;
+
   function handleQuickAsk(e) {
     e.preventDefault();
     const trimmed = query.trim();
@@ -129,7 +161,7 @@ export default function Dashboard() {
             type="text"
             value={query}
             onChange={(e) => setQuery(e.target.value)}
-            placeholder="What would you like to study today? (e.g., Maxwell's Equations, Thevenin's Theorem...)"
+            placeholder={quickAskPlaceholder}
             className="min-w-0 flex-1 bg-transparent text-sm text-[var(--text-primary)] placeholder-[var(--text-muted)] outline-none"
           />
           <button
@@ -142,7 +174,7 @@ export default function Dashboard() {
         </form>
 
         <div className="mt-3 flex flex-wrap items-center gap-2">
-          {QUICK_SUGGESTIONS.map((item) => (
+          {quickSuggestions.map((item) => (
             <button
               key={item.label}
               type="button"
@@ -376,7 +408,7 @@ export default function Dashboard() {
           </div>
 
           <div className="divide-y divide-[var(--border-subtle)] overflow-hidden rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-card)]">
-            {PYQ_ALERTS.map((alert) => (
+            {priorityAlerts.map((alert) => (
               <button
                 key={alert.id}
                 type="button"

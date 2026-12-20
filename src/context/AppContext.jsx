@@ -1005,6 +1005,56 @@ export function AppProvider({ children }) {
     });
   }, []);
 
+  const syncMockResult = useCallback((subjectCode, scorePct, label = '') => {
+    const safePct = Math.round(toFiniteNumber(scorePct, 0, 0, 100));
+    const upperCode = (subjectCode || '').trim().toUpperCase();
+    if (!upperCode) return;
+
+    setState((prev) => {
+      const targetSub = prev.subjects.find((s) => s.code.toUpperCase() === upperCode);
+      if (!targetSub) return prev;
+
+      const readinessGain = safePct >= 75 ? 6 : safePct >= 50 ? 4 : 2;
+      const prevQuiz = toFiniteNumber(targetSub.quizScorePct, 0, 0, 100);
+      const nextQuiz = prevQuiz === 0 ? safePct : Math.round(0.4 * prevQuiz + 0.6 * safePct);
+
+      const nextSubjects = prev.subjects.map((sub) =>
+        sub.code.toUpperCase() === upperCode
+          ? normalizeSubject(
+              {
+                ...sub,
+                readiness: toFiniteNumber(sub.readiness + readinessGain, sub.readiness, 0, 100),
+                quizScorePct: toFiniteNumber(nextQuiz, safePct, 0, 100),
+              },
+              sub
+            )
+          : sub
+      );
+      const nextCgpa = computeCreditWeightedSgpa(nextSubjects);
+      const actualDelta = Number((nextCgpa - prev.profile.currentCgpa).toFixed(2));
+      const nextHistory = prev.cgpaHistory.map((pt) =>
+        pt.week === 'W6' ? { ...pt, actual: nextCgpa, projected: nextCgpa } : pt
+      );
+
+      return {
+        ...prev,
+        subjects: nextSubjects,
+        profile: { ...prev.profile, currentCgpa: nextCgpa },
+        cgpaHistory: nextHistory,
+        cgpaBoostLog: [
+          {
+            id: `mock-${Date.now()}`,
+            delta: actualDelta,
+            label: label || `${targetSub.code} Timed Mock (${safePct}%)`,
+            subjectCode: targetSub.code,
+            at: new Date().toISOString(),
+          },
+          ...prev.cgpaBoostLog.slice(0, 14),
+        ],
+      };
+    });
+  }, []);
+
   const openStudyTopic = useCallback((subjectCode, topic, options = {}) => {
     const autoSend = options.autoSend !== false;
     setState((prev) => ({
@@ -1181,6 +1231,7 @@ export function AppProvider({ children }) {
       toggleSolvedPyq,
       togglePecPack,
       boostCgpa,
+      syncMockResult,
       openStudyTopic,
       completeOnboarding,
       loadDemoProfile,
@@ -1218,6 +1269,7 @@ export function AppProvider({ children }) {
       toggleSolvedPyq,
       togglePecPack,
       boostCgpa,
+      syncMockResult,
       openStudyTopic,
       completeOnboarding,
       loadDemoProfile,

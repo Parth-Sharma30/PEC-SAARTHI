@@ -17,13 +17,14 @@ from pathlib import Path
 from typing import Any, Optional
 
 from dotenv import load_dotenv
-from fastapi import FastAPI, File, Form, Header, HTTPException, UploadFile, WebSocket, WebSocketDisconnect
+from fastapi import FastAPI, File, Form, Header, HTTPException, Request, UploadFile, WebSocket, WebSocketDisconnect
 from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel, Field
 
 from ws_rooms import room_manager
 
 from ai_engine import (
+    evaluate_exam_answer,
     explain_topic,
     generate_cheatsheet,
     generate_flashcards,
@@ -38,19 +39,23 @@ from database import (
     BACKEND_DIR,
     UPLOADS_DIR,
     count_page_embeddings,
+    create_community_note,
     create_user,
     delete_embeddings_for_doc,
     format_block_row,
     format_document_meta,
     format_profile_row,
     format_user_row,
+    get_community_note,
     get_connection,
     get_user_by_email,
     get_user_by_id,
     init_db,
+    list_community_notes,
+    upvote_community_note,
     utc_now_iso,
 )
-from pdf_parser import extract_pages, format_file_size
+from pdf_parser import _split_text_into_pages, extract_pages, format_file_size
 from rag_engine import EMBED_MODEL, index_document_embeddings
 from seed_data import seed_if_empty
 
@@ -223,6 +228,8 @@ class SolveBoardRequest(BaseModel):
     room_name: str = "Study Room"
     image_data_url: str = ""
     question: Optional[str] = ""
+    student_year: str = "1st Year"
+    student_branch: str = "CSE"
 
 
 class TimetableRequest(BaseModel):
@@ -457,6 +464,160 @@ def delete_document(doc_id: str) -> dict[str, Any]:
             pass
 
     return {"deleted": True, "id": doc_id}
+
+
+# ==================== Campus Community Hub ====================
+@app.get("/api/community/notes")
+def get_community_notes(
+    year: Optional[str] = None,
+    branch: Optional[str] = None,
+    subject_code: Optional[str] = None,
+    doc_type: Optional[str] = None,
+    q: Optional[str] = None,
+) -> list[dict[str, Any]]:
+    return list_community_notes(
+        year=year,
+        branch=branch,
+        subject_code=subject_code,
+        doc_type=doc_type,
+        q=q,
+    )
+
+
+@app.post("/api/community/notes")
+async def publish_community_note(request: Request) -> dict[str, Any]:
+    content_type = (request.headers.get("content-type") or "").lower()
+    title = ""
+    subject_code = "PH-101"
+    year = "1st Year"
+    branch = "CSE"
+    doc_type = "Notes"
+    uploader_name = "PEC Student"
+    description = ""
+    full_text = ""
+
+    if "multipart/form-data" in content_type or "application/x-www-form-urlencoded" in content_type:
+        form = await request.form()
+        title = str(form.get("title") or "").strip()
+        subject_code = str(form.get("subject_code") or form.get("subjectCode") or "PH-101").strip()
+        year = str(form.get("year") or "1st Year").strip()
+        branch = str(form.get("branch") or "CSE").strip()
+        doc_type = str(form.get("doc_type") or form.get("docType") or "Notes").strip()
+        uploader_name = str(form.get("uploader_name") or form.get("uploaderName") or "PEC Student").strip()
+        description = str(form.get("description") or "").strip()
+        pasted = str(form.get("full_text") or form.get("content") or "").strip()
+
+        upload = form.get("file")
+        if upload is not None and hasattr(upload, "read"):
+            raw_bytes = await upload.read()
+            if raw_bytes:
+                safe_name = _safe_filename(getattr(upload, "filename", None) or "community_note.txt")
+                pages = extract_pages(raw_bytes, safe_name)
+                extracted = "\n\n".join(p.get("text", "") for p in pages if p.get("text")).strip()
+                full_text = extracted or pasted
+        else:
+            full_text = pasted
+    else:
+        try:
+            body = await request.json()
+        except Exception:
+            raise HTTPException(status_code=400, detail="Expected JSON or multipart form payload.")
+        if not isinstance(body, dict):
+            raise HTTPException(status_code=400, detail="Request payload must be an object.")
+        title = str(body.get("title") or "").strip()
+        subject_code = str(body.get("subject_code") or body.get("subjectCode") or "PH-101").strip()
+        year = str(body.get("year") or "1st Year").strip()
+        branch = str(body.get("branch") or "CSE").strip()
+        doc_type = str(body.get("doc_type") or body.get("docType") or "Notes").strip()
+        uploader_name = str(body.get("uploader_name") or body.get("uploaderName") or "PEC Student").strip()
+        description = str(body.get("description") or "").strip()
+        full_text = str(body.get("full_text") or body.get("content") or "").strip()
+
+    if not title:
+        raise HTTPException(status_code=400, detail="Title is required.")
+    if not full_text:
+        raise HTTPException(status_code=400, detail="Upload a PDF/TXT file or paste study notes.")
+    if doc_type not in ("Notes", "PYQ", "Formula Sheet"):
+        doc_type = "Notes"
+
+    note_id = f"comm-{uuid.uuid4().hex[:10]}"
+    return create_community_note(
+        note_id=note_id,
+        title=title,
+        subject_code=subject_code,
+        year=year,
+        branch=branch,
+        doc_type=doc_type,
+        uploader_name=uploader_name or "PEC Student",
+        description=description,
+        full_text=full_text,
+    )
+
+
+@app.post("/api/community/notes/{note_id}/upvote")
+def upvote_note(note_id: str) -> dict[str, Any]:
+    res = upvote_community_note(note_id)
+    if res is None:
+        raise HTTPException(status_code=404, detail="Community note not found.")
+    return res
+
+
+@app.post("/api/community/notes/{note_id}/import")
+def import_community_note_to_rag(note_id: str) -> dict[str, Any]:
+    note = get_community_note(note_id)
+    if note is None:
+        raise HTTPException(status_code=404, detail="Community note not found.")
+
+    doc_id = f"comm-doc-{note['id']}"
+    clean_text = note["full_text"] or ""
+    pages = _split_text_into_pages(clean_text)
+    safe_title = _safe_filename(f"{note['title']}.txt")
+    file_size = format_file_size(len(clean_text.encode("utf-8")))
+    uploaded_at = utc_now_iso()[:10]
+    subject_code = (note["subject_code"] or "PH-101").strip().upper()
+
+    with get_connection() as conn:
+        existing = conn.execute("SELECT id FROM documents WHERE id = ?", (doc_id,)).fetchone()
+        if existing:
+            conn.execute("UPDATE documents SET active = 1 WHERE id = ?", (doc_id,))
+            conn.commit()
+            already = True
+        else:
+            conn.execute(
+                """
+                INSERT INTO documents (
+                    id, subject_code, filename, source_type, file_size,
+                    page_count, pages_json, active, uploaded_at
+                ) VALUES (?, ?, ?, 'community_import', ?, ?, ?, 1, ?)
+                """,
+                (
+                    doc_id,
+                    subject_code,
+                    safe_title,
+                    file_size,
+                    len(pages),
+                    json.dumps(pages, ensure_ascii=False),
+                    uploaded_at,
+                ),
+            )
+            conn.commit()
+            already = False
+
+    if not already:
+        try:
+            index_document_embeddings(doc_id, pages)
+        except Exception:
+            pass
+
+    return {
+        "imported": True,
+        "alreadyImported": already,
+        "docId": doc_id,
+        "noteId": note["id"],
+        "subjectCode": subject_code,
+        "filename": safe_title,
+        "pages": len(pages),
+    }
 
 
 # ==================== Study Blocks ====================
@@ -711,6 +872,8 @@ def ai_solve_board(payload: SolveBoardRequest) -> dict[str, Any]:
         room_name=payload.room_name,
         image_data_url=payload.image_data_url,
         question=payload.question or "",
+        student_year=payload.student_year,
+        student_branch=payload.student_branch,
     )
 
 
@@ -722,6 +885,76 @@ def ai_timetable(payload: TimetableRequest) -> dict[str, Any]:
         target_cgpa=payload.target_cgpa,
         daily_hours=payload.daily_hours,
         completed_titles=payload.completed_titles,
+    )
+
+
+@app.post("/api/ai/evaluate-answer")
+async def ai_evaluate_answer(request: Request) -> dict[str, Any]:
+    content_type = (request.headers.get("content-type") or "").lower()
+    subject_code = "PH-101"
+    question = ""
+    max_marks: float = 5.0
+    student_answer = ""
+    marking_scheme = ""
+    student_year = "1st Year"
+    student_branch = "CSE"
+    img_bytes: Optional[bytes] = None
+    img_mime: Optional[str] = None
+
+    if "multipart/form-data" in content_type or "application/x-www-form-urlencoded" in content_type:
+        form = await request.form()
+        subject_code = str(form.get("subject_code") or form.get("subjectCode") or "PH-101")
+        question = str(form.get("question") or "")
+        raw_marks = form.get("max_marks") or form.get("maxMarks") or 5
+        try:
+            max_marks = float(raw_marks)
+        except (TypeError, ValueError):
+            max_marks = 5.0
+        student_answer = str(form.get("student_answer") or form.get("studentAnswer") or "")
+        marking_scheme = str(form.get("marking_scheme") or form.get("markingScheme") or "")
+        student_year = str(form.get("student_year") or form.get("studentYear") or "1st Year")
+        student_branch = str(form.get("student_branch") or form.get("studentBranch") or "CSE")
+
+        upload = form.get("image")
+        if upload is not None and hasattr(upload, "read"):
+            raw_img = await upload.read()
+            if len(raw_img) > MAX_IMAGE_BYTES:
+                raise HTTPException(status_code=400, detail="Uploaded answer photo exceeds 5 MB limit.")
+            if raw_img:
+                img_bytes = raw_img
+                img_mime = getattr(upload, "content_type", None) or "image/png"
+    else:
+        try:
+            body = await request.json()
+        except Exception:
+            raise HTTPException(status_code=400, detail="Expected JSON or multipart form payload.")
+        if not isinstance(body, dict):
+            raise HTTPException(status_code=400, detail="Request payload must be an object.")
+        subject_code = str(body.get("subject_code") or body.get("subjectCode") or "PH-101")
+        question = str(body.get("question") or "")
+        raw_marks = body.get("max_marks") if body.get("max_marks") is not None else body.get("maxMarks", 5)
+        try:
+            max_marks = float(raw_marks)
+        except (TypeError, ValueError):
+            max_marks = 5.0
+        student_answer = str(body.get("student_answer") or body.get("studentAnswer") or "")
+        marking_scheme = str(body.get("marking_scheme") or body.get("markingScheme") or "")
+        student_year = str(body.get("student_year") or body.get("studentYear") or "1st Year")
+        student_branch = str(body.get("student_branch") or body.get("studentBranch") or "CSE")
+
+    if not question.strip():
+        raise HTTPException(status_code=400, detail="Question text is required.")
+
+    return evaluate_exam_answer(
+        subject_code=subject_code,
+        question=question,
+        max_marks=max_marks,
+        student_answer=student_answer,
+        marking_scheme=marking_scheme,
+        image_bytes=img_bytes,
+        image_mime=img_mime,
+        student_year=student_year,
+        student_branch=student_branch,
     )
 
 
@@ -798,7 +1031,7 @@ def list_study_rooms() -> list[dict[str, Any]]:
 @app.post("/api/rooms")
 def create_study_room(payload: StudyRoomCreate) -> dict[str, Any]:
     code = (payload.code or f"PEC-{uuid.uuid4().int % 9000 + 1000}").strip().upper()
-    subject_code = payload.subjectCode.strip().upper()
+    subject_code = (payload.subjectCode or "PH-101").strip().upper()[:24] or "PH-101"
     name = payload.name.strip()
     now = utc_now_iso()
     with get_connection() as conn:
@@ -827,8 +1060,17 @@ async def ws_study_room(
     room_code: str,
     user: str = "Student",
     subject: str = "PH-101",
+    year: str = "1st Year",
+    branch: str = "CSE",
 ) -> None:
-    room = await room_manager.connect(websocket, room_code, user, subject)
+    room = await room_manager.connect(
+        websocket,
+        room_code,
+        user,
+        subject,
+        student_year=year,
+        student_branch=branch,
+    )
     try:
         while True:
             data = await websocket.receive_json()
