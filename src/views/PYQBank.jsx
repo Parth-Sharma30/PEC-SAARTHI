@@ -22,9 +22,8 @@ import {
 } from 'lucide-react';
 import { PEC_STUDY_DATA, getDefaultSemesterForYear } from '../data/pecStudyData';
 import { useApp } from '../context/AppContext';
-import { aiEvaluateAnswer } from '../api/client';
+import { aiEvaluateAnswer, aiMockQuestions } from '../api/client';
 
-const SUBJECT_FILTERS = ['All Subjects', 'PH-101', 'ES-2305', 'CS-101', 'MA-101'];
 const EXAM_FILTERS = ['All', 'End-Sem', 'Mid-Sem'];
 const MAX_ANSWER_PHOTO_BYTES = 5 * 1024 * 1024;
 const ALLOWED_IMAGE_TYPES = new Set(['image/png', 'image/jpeg', 'image/webp']);
@@ -78,13 +77,23 @@ function TimedMockView({ initialSubject, onExit }) {
   const [gradingId, setGradingId] = useState(null);
   const [gradeError, setGradeError] = useState('');
   const [synced, setSynced] = useState(false);
+  const [startingMock, setStartingMock] = useState(false);
+  const [startError, setStartError] = useState('');
 
   const photoInputRef = useRef(null);
   const photosRef = useRef(photos);
   photosRef.current = photos;
+  const mockReqSeqRef = useRef(0);
+
+  useEffect(() => {
+    if (subjectOptions.length > 0 && !subjectOptions.some((s) => s.code === mockSubject)) {
+      setMockSubject(subjectOptions[0].code);
+    }
+  }, [subjectOptions, mockSubject]);
 
   const hasPack = Object.prototype.hasOwnProperty.call(PEC_STUDY_DATA, mockSubject);
   const availablePyqs = hasPack ? PEC_STUDY_DATA[mockSubject].pyqs || [] : [];
+  const activeSubjectObj = subjectOptions.find((s) => s.code === mockSubject);
   const activePreset = MOCK_PRESETS.find((p) => p.id === presetId) || MOCK_PRESETS[0];
 
   // Revoke any remaining preview object URLs on unmount
@@ -118,23 +127,79 @@ function TimedMockView({ initialSubject, onExit }) {
     setPhotos({});
   }
 
-  function handleStartMock() {
-    if (!hasPack || availablePyqs.length === 0) return;
+  async function handleStartMock() {
+    if (startingMock) return;
+    setStartError('');
     clearAllPhotos();
-    const picked = availablePyqs.slice(0, Math.min(activePreset.count, availablePyqs.length));
-    setMockQuestions(picked);
-    setCurrentIdx(0);
-    setSecondsLeft(activePreset.durationSecs);
-    setPaused(false);
-    setAnswers({});
-    setGrades({});
-    setPhotoError('');
-    setGradeError('');
-    setSynced(false);
-    setStage('active');
+
+    const launchWithQuestions = (picked) => {
+      setMockQuestions(picked);
+      setCurrentIdx(0);
+      setSecondsLeft(activePreset.durationSecs);
+      setPaused(false);
+      setAnswers({});
+      setGrades({});
+      setPhotoError('');
+      setGradeError('');
+      setSynced(false);
+      setStage('active');
+    };
+
+    if (hasPack && availablePyqs.length > 0) {
+      const picked = availablePyqs.slice(0, Math.min(activePreset.count, availablePyqs.length));
+      launchWithQuestions(picked);
+      return;
+    }
+
+    const seq = ++mockReqSeqRef.current;
+    setStartingMock(true);
+    const subjectName = activeSubjectObj?.name || mockSubject;
+    const studentYear = `${profile.year || '1st Year'} (${profile.semester || getDefaultSemesterForYear(profile.year || '1st Year')})`;
+    try {
+      const res = await aiMockQuestions({
+        subjectCode: mockSubject,
+        subjectName,
+        count: activePreset.count,
+        studentYear,
+        studentBranch: profile.branch || 'CSE',
+      });
+      if (seq !== mockReqSeqRef.current) return;
+      const generated = Array.isArray(res?.questions) ? res.questions : [];
+      if (generated.length > 0) {
+        launchWithQuestions(generated.slice(0, activePreset.count));
+        return;
+      }
+      throw new Error('No questions returned');
+    } catch {
+      if (seq !== mockReqSeqRef.current) return;
+      const fallbackQs = Array.from({ length: activePreset.count }, (_, idx) => ({
+        id: `local-mock-${mockSubject.toLowerCase()}-${idx + 1}`,
+        subjectCode: mockSubject,
+        subjectName,
+        year: '2024',
+        examType: idx % 2 === 0 ? 'Mid-Sem' : 'End-Sem',
+        marks: idx % 2 === 0 ? 6 : 10,
+        frequencyBadge: `Syllabus Focus • Unit ${(idx % 4) + 1}`,
+        shortTopic: `${subjectName} Unit ${idx + 1}`,
+        question: `Explain and derive the core governing equations and engineering applications of Unit ${idx + 1} in ${mockSubject} (${subjectName}). Support your answer with a neat labeled diagram.`,
+        markingScheme: [
+          'Core definitions, assumptions & governing law (2M)',
+          'Step-by-step derivation / analytical formulation (4M)',
+          'Labeled diagram, SI units & practical application (2M)',
+        ],
+      }));
+      launchWithQuestions(fallbackQs);
+    } finally {
+      if (seq === mockReqSeqRef.current) {
+        setStartingMock(false);
+      }
+    }
   }
 
   function handleResetToSetup() {
+    mockReqSeqRef.current += 1;
+    setStartingMock(false);
+    setStartError('');
     clearAllPhotos();
     setStage('setup');
     setPaused(false);
@@ -341,91 +406,90 @@ function TimedMockView({ initialSubject, onExit }) {
             </select>
           </div>
 
-          {!hasPack ? (
-            <div className="rounded-xl border border-dashed border-[var(--border-strong)] bg-[var(--bg-elevated)]/60 p-6 text-center">
-              <BookOpenCheck className="mx-auto h-6 w-6 text-[var(--text-muted)]" />
-              <p className="mt-2.5 font-serif text-[18px] font-medium text-[var(--text-primary)]">
-                No pre-loaded PYQs for <span className="font-mono">{mockSubject}</span> yet
-              </p>
-              <p className="mx-auto mt-1 max-w-md text-[13px] text-[var(--text-secondary)]">
-                Practice custom mock questions and instant derivations for {mockSubject} inside the
-                AI Study Room, or pick a Sem-1 pack above for timed PYQ grading.
-              </p>
-              <button
-                type="button"
-                onClick={() =>
-                  openStudyTopic(
-                    mockSubject,
-                    `Give me a 3-question timed mock test for ${mockSubject} with marks breakdown.`,
-                    { autoSend: true }
-                  )
-                }
-                className="mt-4 inline-flex items-center gap-1.5 rounded-xl bg-[var(--accent)] px-4 py-2 text-[13px] font-medium text-white transition-colors hover:bg-[var(--accent-hover)]"
-              >
-                Practice in AI Study Room
-                <ArrowRight className="h-3.5 w-3.5" />
-              </button>
-            </div>
-          ) : (
-            <>
-              <div>
-                <p className="mb-2 text-xs font-medium text-[var(--text-secondary)]">
-                  Choose Mock Preset
-                </p>
-                <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-                  {MOCK_PRESETS.map((preset) => {
-                    const active = presetId === preset.id;
-                    return (
-                      <button
-                        key={preset.id}
-                        type="button"
-                        onClick={() => setPresetId(preset.id)}
-                        className={`rounded-xl border p-4 text-left transition-colors ${
+          <div>
+            <p className="mb-2 text-xs font-medium text-[var(--text-secondary)]">
+              Choose Mock Preset
+            </p>
+            <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+              {MOCK_PRESETS.map((preset) => {
+                const active = presetId === preset.id;
+                return (
+                  <button
+                    key={preset.id}
+                    type="button"
+                    disabled={startingMock}
+                    onClick={() => setPresetId(preset.id)}
+                    className={`rounded-xl border p-4 text-left transition-colors disabled:opacity-60 ${
+                      active
+                        ? 'border-[var(--accent)] bg-[var(--accent-soft)]'
+                        : 'border-[var(--border-subtle)] bg-[var(--bg-elevated)]/60 hover:border-[var(--border-strong)]'
+                    }`}
+                  >
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="font-serif text-[18px] font-medium text-[var(--text-primary)]">
+                        {preset.label}
+                      </span>
+                      <span
+                        className={`rounded-full px-2.5 py-0.5 font-mono text-[11px] font-medium ${
                           active
-                            ? 'border-[var(--accent)] bg-[var(--accent-soft)]'
-                            : 'border-[var(--border-subtle)] bg-[var(--bg-elevated)]/60 hover:border-[var(--border-strong)]'
+                            ? 'bg-[var(--accent)] text-white'
+                            : 'border border-[var(--border-subtle)] bg-[var(--bg-card)] text-[var(--text-secondary)]'
                         }`}
                       >
-                        <div className="flex items-center justify-between gap-2">
-                          <span className="font-serif text-[18px] font-medium text-[var(--text-primary)]">
-                            {preset.label}
-                          </span>
-                          <span
-                            className={`rounded-full px-2.5 py-0.5 font-mono text-[11px] font-medium ${
-                              active
-                                ? 'bg-[var(--accent)] text-white'
-                                : 'border border-[var(--border-subtle)] bg-[var(--bg-card)] text-[var(--text-secondary)]'
-                            }`}
-                          >
-                            {preset.subtitle}
-                          </span>
-                        </div>
-                        <p className="mt-1.5 text-[12.5px] text-[var(--text-secondary)]">
+                        {preset.subtitle}
+                      </span>
+                    </div>
+                    <p className="mt-1.5 text-[12.5px] text-[var(--text-secondary)]">
+                      {hasPack ? (
+                        <>
                           Uses {Math.min(preset.count, availablePyqs.length)} real PEC{' '}
                           <span className="font-mono">{mockSubject}</span> PYQs with AI rubric
                           evaluation.
-                        </p>
-                      </button>
-                    );
-                  })}
-                </div>
-              </div>
+                        </>
+                      ) : (
+                        <>
+                          Generates {preset.count} syllabus-grounded PEC{' '}
+                          <span className="font-mono">{mockSubject}</span> questions live via
+                          Gemini with AI rubric evaluation.
+                        </>
+                      )}
+                    </p>
+                  </button>
+                );
+              })}
+            </div>
+          </div>
 
-              <div className="flex items-center justify-between border-t border-[var(--border-subtle)] pt-4">
-                <span className="text-[12.5px] text-[var(--text-muted)]">
-                  Typed text or handwritten answer photo (JPG/PNG/WEBP, max 5 MB)
-                </span>
-                <button
-                  type="button"
-                  onClick={handleStartMock}
-                  className="inline-flex items-center gap-1.5 rounded-xl bg-[var(--accent)] px-5 py-2.5 text-[13.5px] font-medium text-white transition-colors hover:bg-[var(--accent-hover)]"
-                >
+          {startError && (
+            <div className="flex items-center gap-2 rounded-xl border border-red-500/30 bg-red-500/10 px-3.5 py-2 text-[12.5px] text-red-600 dark:text-red-400">
+              <AlertCircle className="h-4 w-4 shrink-0" />
+              <span>{startError}</span>
+            </div>
+          )}
+
+          <div className="flex flex-col gap-3 border-t border-[var(--border-subtle)] pt-4 sm:flex-row sm:items-center sm:justify-between">
+            <span className="text-[12.5px] text-[var(--text-muted)]">
+              Typed text or handwritten answer photo (JPG/PNG/WEBP, max 5 MB)
+            </span>
+            <button
+              type="button"
+              disabled={startingMock}
+              onClick={handleStartMock}
+              className="inline-flex items-center justify-center gap-1.5 rounded-xl bg-[var(--accent)] px-5 py-2.5 text-[13.5px] font-medium text-white transition-colors hover:bg-[var(--accent-hover)] disabled:cursor-not-allowed disabled:opacity-65"
+            >
+              {startingMock ? (
+                <>
+                  <Loader2 className="h-4 w-4 animate-spin" />
+                  Generating {mockSubject} Mock...
+                </>
+              ) : (
+                <>
                   Begin Mock Test
                   <ArrowRight className="h-4 w-4" />
-                </button>
-              </div>
-            </>
-          )}
+                </>
+              )}
+            </button>
+          </div>
         </div>
       )}
 
@@ -721,11 +785,11 @@ function extractUnitTag(unitLabel = '') {
 }
 
 function isHighFrequency(badge = '') {
-  return /\b([3-9]x|\d{2}x)\b/i.test(badge);
+  return /\b([3-9]x|\d{2}x)\b/i.test(badge) || /high[-\s]?yield/i.test(badge);
 }
 
 export default function PYQBank() {
-  const { solvedPyqIds, toggleSolvedPyq, openStudyTopic } = useApp();
+  const { profile, subjects, solvedPyqIds, toggleSolvedPyq, openStudyTopic } = useApp();
 
   const [search, setSearch] = useState('');
   const [subjectFilter, setSubjectFilter] = useState('All Subjects');
@@ -733,8 +797,24 @@ export default function PYQBank() {
   const [highFreqOnly, setHighFreqOnly] = useState(false);
   const [expandedIds, setExpandedIds] = useState({});
   const [mockOpen, setMockOpen] = useState(false);
+  const [livePyqsByCode, setLivePyqsByCode] = useState({});
+  const [generatingCode, setGeneratingCode] = useState(null);
+  const bankReqSeqRef = useRef(0);
 
-  const allPyqs = useMemo(() => {
+  const subjectFilters = useMemo(() => {
+    const enrolled = subjects.map((s) => s.code);
+    return ['All Subjects', ...Array.from(new Set(enrolled))];
+  }, [subjects]);
+
+  useEffect(() => {
+    if (subjectFilter !== 'All Subjects' && !subjectFilters.includes(subjectFilter)) {
+      setSubjectFilter('All Subjects');
+    }
+  }, [subjectFilters, subjectFilter]);
+
+  const enrolledCodeSet = useMemo(() => new Set(subjects.map((s) => s.code)), [subjects]);
+
+  const staticPyqs = useMemo(() => {
     return Object.values(PEC_STUDY_DATA).flatMap((pack) =>
       pack.pyqs.map((pyq) => ({
         ...pyq,
@@ -745,6 +825,57 @@ export default function PYQBank() {
       }))
     );
   }, []);
+
+  const allPyqs = useMemo(() => {
+    const liveList = Object.values(livePyqsByCode).flat();
+    const enrolledStatic = staticPyqs.filter((p) => enrolledCodeSet.has(p.subjectCode));
+    return [...liveList, ...enrolledStatic];
+  }, [livePyqsByCode, staticPyqs, enrolledCodeSet]);
+
+  async function handleGenerateSubjectPyqs(targetCode) {
+    const code = targetCode && targetCode !== 'All Subjects' ? targetCode : subjects[0]?.code;
+    if (!code || generatingCode) return;
+    const subObj = subjects.find((s) => s.code === code);
+    const seq = ++bankReqSeqRef.current;
+    setGeneratingCode(code);
+    const studentYear = `${profile.year || '1st Year'} (${profile.semester || getDefaultSemesterForYear(profile.year || '1st Year')})`;
+    try {
+      const res = await aiMockQuestions({
+        subjectCode: code,
+        subjectName: subObj?.name || code,
+        count: 5,
+        studentYear,
+        studentBranch: profile.branch || 'CSE',
+      });
+      if (seq !== bankReqSeqRef.current) return;
+      const list = Array.isArray(res?.questions) ? res.questions : [];
+      if (list.length > 0) {
+        setLivePyqsByCode((prev) => ({
+          ...prev,
+          [code]: list.map((q) => ({
+            ...q,
+            subjectCode: code,
+            subjectName: subObj?.name || q.subjectName || code,
+            unitShort: q.unitShort || 'Syllabus',
+          })),
+        }));
+      }
+    } catch {
+      // Keep UI clean so user can retry or launch Timed Mock
+    } finally {
+      if (seq === bankReqSeqRef.current) {
+        setGeneratingCode(null);
+      }
+    }
+  }
+
+  useEffect(() => {
+    if (subjectFilter === 'All Subjects') return;
+    const hasStatic = Object.prototype.hasOwnProperty.call(PEC_STUDY_DATA, subjectFilter);
+    if (!hasStatic && !livePyqsByCode[subjectFilter] && !generatingCode) {
+      handleGenerateSubjectPyqs(subjectFilter);
+    }
+  }, [subjectFilter]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const filteredPyqs = useMemo(() => {
     const q = search.trim().toLowerCase();
@@ -824,9 +955,9 @@ export default function PYQBank() {
         </div>
 
         <div className="flex flex-wrap items-center justify-between gap-3">
-          {/* Subject Pills */}
+          {/* Dynamic Enrolled Subject Pills */}
           <div className="flex flex-wrap items-center gap-1.5">
-            {SUBJECT_FILTERS.map((code) => {
+            {subjectFilters.map((code) => {
               const active = subjectFilter === code;
               return (
                 <button
@@ -883,14 +1014,53 @@ export default function PYQBank() {
       </div>
 
       {/* PYQ Cards List */}
-      {filteredPyqs.length === 0 ? (
+      {generatingCode ? (
+        <div className="flex flex-col items-center justify-center gap-2.5 rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-card)] p-12 text-center">
+          <Loader2 className="h-6 w-6 animate-spin text-[var(--accent)]" />
+          <p className="font-serif text-[18px] font-medium text-[var(--text-primary)]">
+            Generating PEC syllabus PYQs for <span className="font-mono">{generatingCode}</span>...
+          </p>
+          <p className="text-[13px] text-[var(--text-muted)]">
+            Pulling high-yield exam questions &amp; marking schemes from your official PEC corpus.
+          </p>
+        </div>
+      ) : filteredPyqs.length === 0 ? (
         <div className="rounded-2xl border border-dashed border-[var(--border-strong)] bg-[var(--bg-card)] p-10 text-center">
           <p className="font-serif text-[18px] font-medium text-[var(--text-primary)]">
-            No matching questions found
+            {allPyqs.length === 0
+              ? `Generate live PEC PYQs for your ${profile.year} ${profile.branch} subjects`
+              : 'No matching questions found'}
           </p>
-          <p className="mt-1 text-[13px] text-[var(--text-muted)]">
-            Try clearing the search query or relaxing your active filters.
+          <p className="mx-auto mt-1 max-w-md text-[13px] text-[var(--text-muted)]">
+            {allPyqs.length === 0
+              ? 'Pick any subject pill above or generate syllabus-grounded Mid-Sem & End-Sem questions with full marking schemes.'
+              : 'Try clearing the search query or relaxing your active filters.'}
           </p>
+          {subjects[0] && (
+            <div className="mt-4 flex flex-wrap items-center justify-center gap-2">
+              <button
+                type="button"
+                onClick={() =>
+                  handleGenerateSubjectPyqs(
+                    subjectFilter !== 'All Subjects' ? subjectFilter : subjects[0].code
+                  )
+                }
+                className="inline-flex items-center gap-1.5 rounded-xl bg-[var(--accent)] px-4 py-2 text-[13px] font-medium text-white transition-colors hover:bg-[var(--accent-hover)]"
+              >
+                <BookOpenCheck className="h-4 w-4" />
+                Generate Live{' '}
+                {subjectFilter !== 'All Subjects' ? subjectFilter : subjects[0].code} PYQs
+              </button>
+              <button
+                type="button"
+                onClick={() => setMockOpen(true)}
+                className="inline-flex items-center gap-1.5 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-4 py-2 text-[13px] font-medium text-[var(--text-primary)] transition-colors hover:border-[var(--border-strong)]"
+              >
+                <Clock className="h-4 w-4 text-[var(--accent)]" />
+                Start Timed Mock
+              </button>
+            </div>
+          )}
         </div>
       ) : (
         <div className="space-y-3.5">

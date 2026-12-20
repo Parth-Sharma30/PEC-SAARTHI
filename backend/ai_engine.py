@@ -1453,3 +1453,153 @@ Return STRICT JSON matching this exact schema:
         "examTip": "Break long derivations into numbered steps so examiners award partial marks reliably.",
         "mode": "fallback",
     }
+
+
+# ==================== 8. All-Branch Syllabus-Grounded Mock / PYQ Generator ====================
+def generate_mock_questions(
+    subject_code: str,
+    subject_name: str = "",
+    count: int = 5,
+    student_year: str = "1st Year",
+    student_branch: str = "CSE",
+) -> dict[str, Any]:
+    """Generate PEC-style Mid-Sem / End-Sem exam questions grounded in the subject's official syllabus."""
+    code = (subject_code or "PH-101").strip().upper()
+    year = (student_year or "1st Year").strip()
+    branch = (student_branch or "CSE").strip()
+    subj_name = (subject_name or "").strip() or SUBJECT_NAMES.get(code, code)
+    safe_count = max(3, min(6, int(count or 5)))
+
+    context_text, sources_used = build_grounded_context(
+        code,
+        f"{subj_name} syllabus units exam questions derivations numericals PYQs",
+        max_chars=12000,
+    )
+    persona_block = build_saarthi_persona(year, branch)
+
+    prompt = f"""{persona_block}
+
+ROLE: You are setting an authentic Punjab Engineering College (PEC Chandigarh) exam question bank for {code} ({subj_name}) for a {year} {branch} B.Tech student.
+
+Generate EXACTLY {safe_count} distinct, high-yield PEC-style exam questions spanning different units of {code} ({subj_name}):
+- Mix derivations, numericals/problem-solving, and conceptual analysis questions typical of PEC Mid-Sem (5-6 marks) and End-Sem (8-10 marks) papers.
+- Ground questions directly in the Official PEC Syllabus / Course Notes below when provided.
+- Use crisp Unicode math symbols (∇, ∂, ∫, ε₀, μ₀, λ, Δ, →, ≈, ×, ², ³, √, ≤, ≥, θ, ω, σ).
+- For each question, include a realistic 3-4 step PEC markingScheme showing how marks are distributed.
+
+Official PEC Syllabus / Grounded Course Notes:
+{context_text or f"Use standard PEC Chandigarh {year} {branch} curriculum depth for {code} ({subj_name})."}
+
+Return STRICT JSON matching this exact schema:
+{{
+  "questions": [
+    {{
+      "year": "2024",
+      "examType": "End-Sem" | "Mid-Sem",
+      "marks": 10,
+      "frequencyBadge": "High-Yield • Unit 2",
+      "shortTopic": "Short 2-5 word topic name",
+      "question": "Complete PEC-style exam question with clear sub-parts or numerical data",
+      "markingScheme": [
+        "Step 1 (2M): ...",
+        "Step 2 (3M): ...",
+        "Step 3 (3M): ...",
+        "Step 4 (2M): ..."
+      ]
+    }}
+  ]
+}}"""
+
+    ai_json = _call_gemini_json(prompt, temperature=0.35)
+    if ai_json and isinstance(ai_json.get("questions"), list):
+        normalized: list[dict[str, Any]] = []
+        for idx, q in enumerate(ai_json["questions"][:safe_count]):
+            if not isinstance(q, dict):
+                continue
+            q_text = str(q.get("question") or "").strip()
+            if not q_text:
+                continue
+            raw_exam = str(q.get("examType") or "End-Sem").strip()
+            exam_type = "Mid-Sem" if "mid" in raw_exam.lower() else "End-Sem"
+            try:
+                raw_marks = int(round(float(q.get("marks", 8 if exam_type == "End-Sem" else 5))))
+            except (TypeError, ValueError):
+                raw_marks = 8 if exam_type == "End-Sem" else 5
+            marks = max(5, min(15, raw_marks))
+            scheme = [
+                str(step).strip()
+                for step in (q.get("markingScheme") or [])
+                if str(step).strip()
+            ][:6]
+            if not scheme:
+                scheme = [
+                    "State core definitions, assumptions, and governing equations.",
+                    "Show complete intermediate derivation or numerical substitution steps.",
+                    "Box the final answer with proper SI units and physical interpretation.",
+                ]
+            normalized.append(
+                {
+                    "id": f"ai-pyq-{code.lower()}-{idx + 1}",
+                    "subjectCode": code,
+                    "subjectName": subj_name,
+                    "year": str(q.get("year") or "2024").strip()[:10],
+                    "examType": exam_type,
+                    "marks": marks,
+                    "frequencyBadge": str(q.get("frequencyBadge") or f"High-Yield • Unit {(idx % 4) + 1}").strip()[:40],
+                    "shortTopic": str(q.get("shortTopic") or f"{code} Core Topic {idx + 1}").strip()[:64],
+                    "question": q_text,
+                    "markingScheme": scheme,
+                    "unitShort": f"Unit {(idx % 4) + 1}",
+                }
+            )
+        if len(normalized) >= 2:
+            return {
+                "subjectCode": code,
+                "subjectName": subj_name,
+                "questions": normalized,
+                "sourcesUsed": sources_used,
+                "mode": "live",
+            }
+
+    # Crash-proof grounded fallback built directly from SQLite syllabus snippets
+    snippets = _pick_snippet_pages(code, f"{subj_name} unit syllabus", limit=safe_count)
+    fallback_qs: list[dict[str, Any]] = []
+    for idx in range(safe_count):
+        sn = snippets[idx % len(snippets)] if snippets else None
+        raw_line = ""
+        if sn and sn.get("text"):
+            lines = [ln.strip() for ln in sn["text"].split("\n") if ln.strip() and len(ln.strip()) > 12]
+            raw_line = lines[min(idx, len(lines) - 1)] if lines else ""
+        clean_topic = re.sub(r"^[\d.)\-\s•]+", "", raw_line)[:68] or f"{subj_name} Unit {idx + 1} Core Concepts"
+        exam_type = "Mid-Sem" if idx % 2 == 0 else "End-Sem"
+        marks = 6 if exam_type == "Mid-Sem" else 10
+        fallback_qs.append(
+            {
+                "id": f"ai-pyq-{code.lower()}-fb-{idx + 1}",
+                "subjectCode": code,
+                "subjectName": subj_name,
+                "year": "2024",
+                "examType": exam_type,
+                "marks": marks,
+                "frequencyBadge": f"Syllabus Focus • Unit {(idx % 4) + 1}",
+                "shortTopic": clean_topic[:48],
+                "question": (
+                    f"Explain and derive the key governing principles of {clean_topic} in {code} ({subj_name}). "
+                    "Illustrate with a neat labeled diagram and discuss one engineering application."
+                ),
+                "markingScheme": [
+                    f"Core definitions & assumptions ({max(1, marks // 4)}M)",
+                    f"Step-by-step derivation / formulation ({max(2, marks // 2)}M)",
+                    f"Labeled diagram & practical PEC exam application ({max(1, marks - (marks // 4) - (marks // 2))}M)",
+                ],
+                "unitShort": f"Unit {(idx % 4) + 1}",
+            }
+        )
+
+    return {
+        "subjectCode": code,
+        "subjectName": subj_name,
+        "questions": fallback_qs,
+        "sourcesUsed": sources_used,
+        "mode": "fallback",
+    }

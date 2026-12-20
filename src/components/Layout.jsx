@@ -79,6 +79,7 @@ export default function Layout({ children }) {
     completionPct,
     completedBlocks,
     totalBlocks,
+    activePecPacks,
     personalFiles,
     resetOnboarding,
     activeStudyContext,
@@ -274,7 +275,9 @@ export default function Layout({ children }) {
                     sidebarOpen ? '' : 'lg:hidden'
                   }`}
                 >
-                  PEC + {personalFiles.length}
+                  {personalFiles.length > 0
+                    ? `${activePecPacks} PEC + ${personalFiles.length}`
+                    : `${activePecPacks} PEC`}
                 </span>
               </button>
 

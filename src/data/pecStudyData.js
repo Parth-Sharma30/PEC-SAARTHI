@@ -1094,7 +1094,7 @@ const CIRCUITAL_Y1_BY_SEM = {
   'Sem 2': [
     ['CH-101', 'Engineering Chemistry', 4, true],
     ['MA-102', 'Linear Algebra & Differential Equations', 4, true],
-    ['ES-2306', 'Solid Mechanics & Engineering Graphics', 4, false],
+    ['ES-2306', 'Solid Mechanics & Engineering Graphics', 4, true],
     ['HS-101', 'Communication Skills & Engineering Ethics', 4, true],
   ],
 };
@@ -1103,7 +1103,7 @@ const CORE_Y1_BY_SEM = {
   'Sem 1': [
     ['CH-101', 'Engineering Chemistry', 4, true],
     ['MA-101', 'Calculus', 4, true],
-    ['ES-2306', 'Solid Mechanics & Engineering Graphics', 4, false],
+    ['ES-2306', 'Solid Mechanics & Engineering Graphics', 4, true],
     ['ES-2302', 'Engineering Workshop & Manufacturing Practices', 4, true],
   ],
   'Sem 2': [

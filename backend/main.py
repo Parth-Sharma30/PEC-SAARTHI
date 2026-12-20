@@ -28,6 +28,7 @@ from ai_engine import (
     explain_topic,
     generate_cheatsheet,
     generate_flashcards,
+    generate_mock_questions,
     generate_quiz,
     generate_timetable,
     get_gemini_model,
@@ -230,6 +231,14 @@ class SolveBoardRequest(BaseModel):
     question: Optional[str] = ""
     student_year: str = "1st Year"
     student_branch: str = "CSE"
+
+
+class MockQuestionsRequest(BaseModel):
+    subject_code: str = Field(..., min_length=1, max_length=32)
+    subject_name: str = Field(default="", max_length=120)
+    count: int = Field(default=5, ge=3, le=6)
+    student_year: str = Field(default="1st Year", max_length=24)
+    student_branch: str = Field(default="CSE", max_length=40)
 
 
 class TimetableRequest(BaseModel):
@@ -885,6 +894,17 @@ def ai_timetable(payload: TimetableRequest) -> dict[str, Any]:
         target_cgpa=payload.target_cgpa,
         daily_hours=payload.daily_hours,
         completed_titles=payload.completed_titles,
+    )
+
+
+@app.post("/api/ai/mock-questions")
+def ai_mock_questions(payload: MockQuestionsRequest) -> dict[str, Any]:
+    return generate_mock_questions(
+        subject_code=payload.subject_code,
+        subject_name=payload.subject_name,
+        count=payload.count,
+        student_year=payload.student_year,
+        student_branch=payload.student_branch,
     )
 
 

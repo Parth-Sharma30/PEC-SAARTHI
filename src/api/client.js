@@ -253,6 +253,30 @@ export function aiEvaluateAnswer({
   return requestJson('/api/ai/evaluate-answer', { method: 'POST', body: form }, 35000);
 }
 
+export function aiMockQuestions({
+  subjectCode,
+  subjectName = '',
+  count = 5,
+  studentYear = '1st Year',
+  studentBranch = 'CSE',
+}) {
+  return requestJson(
+    '/api/ai/mock-questions',
+    {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        subject_code: subjectCode || 'PH-101',
+        subject_name: subjectName || '',
+        count: Number(count) || 5,
+        student_year: studentYear || '1st Year',
+        student_branch: studentBranch || 'CSE',
+      }),
+    },
+    35000
+  );
+}
+
 export function getRoomWsUrl(
   roomCode,
   userName = 'Student',

@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import {
   FileText,
   Layers,
@@ -10,6 +10,8 @@ import {
   TrendingUp,
   ArrowRight,
   BookOpen,
+  Loader2,
+  RefreshCw,
 } from 'lucide-react';
 import {
   ResponsiveContainer,
@@ -20,12 +22,15 @@ import {
   YAxis,
 } from 'recharts';
 import { useApp } from '../context/AppContext';
-import { PEC_STUDY_DATA } from '../data/pecStudyData';
+import { PEC_STUDY_DATA, getDefaultSemesterForYear } from '../data/pecStudyData';
+import { aiFlashcards, aiMockQuestions } from '../api/client';
 
 export default function ExamRadarDrawer() {
   const {
     profile,
+    subjects,
     theme,
+    examRadarOpen,
     activeStudyContext,
     cgpaHistory,
     openStudyTopic,
@@ -37,27 +42,117 @@ export default function ExamRadarDrawer() {
   const [deckMode, setDeckMode] = useState('topic');
   const [cardIndex, setCardIndex] = useState(0);
   const [flipped, setFlipped] = useState(false);
+  const [livePyqCache, setLivePyqCache] = useState({});
+  const [liveCardCache, setLiveCardCache] = useState({});
+  const [loadingPyqs, setLoadingPyqs] = useState(false);
+  const [loadingCards, setLoadingCards] = useState(false);
+  const pyqReqRef = useRef(0);
+  const cardReqRef = useRef(0);
 
   const isDark = theme === 'dark';
   const accentHex = isDark ? '#D97757' : '#C2410C';
   const targetHex = isDark ? '#E5A93C' : '#B45309';
 
-  const subjectCode = activeStudyContext.subjectCode;
+  const subjectCode = activeStudyContext.subjectCode || subjects[0]?.code || 'PH-101';
+  const subjectObj = subjects.find((s) => s.code === subjectCode);
+  const subjectName = subjectObj?.name || subjectCode;
   const hasStudyPack = Object.prototype.hasOwnProperty.call(PEC_STUDY_DATA, subjectCode);
   const pack = hasStudyPack ? PEC_STUDY_DATA[subjectCode] : null;
-  const cards = pack
+
+  const pyqList = hasStudyPack ? pack.pyqs || [] : livePyqCache[subjectCode] || [];
+  const cardCacheKey = `${subjectCode}:${deckMode}`;
+  const cards = hasStudyPack
     ? deckMode === 'topic'
       ? pack.topicFlashcards
       : pack.chapterFlashcards
-    : [];
+    : liveCardCache[cardCacheKey] || [];
   const safeCardIndex = cardIndex < cards.length ? cardIndex : 0;
   const activeCard = cards[safeCardIndex];
+
+  const loadLivePyqs = useCallback(
+    async (force = false) => {
+      if (hasStudyPack) return;
+      if (!force && livePyqCache[subjectCode]?.length > 0) return;
+      const seq = ++pyqReqRef.current;
+      setLoadingPyqs(true);
+      const studentYear = `${profile.year || '1st Year'} (${profile.semester || getDefaultSemesterForYear(profile.year || '1st Year')})`;
+      try {
+        const res = await aiMockQuestions({
+          subjectCode,
+          subjectName,
+          count: 4,
+          studentYear,
+          studentBranch: profile.branch || 'CSE',
+        });
+        if (seq !== pyqReqRef.current) return;
+        const list = Array.isArray(res?.questions) ? res.questions : [];
+        if (list.length > 0) {
+          setLivePyqCache((prev) => ({ ...prev, [subjectCode]: list }));
+        }
+      } catch {
+        // Keep clean retry button on offline error
+      } finally {
+        if (seq === pyqReqRef.current) setLoadingPyqs(false);
+      }
+    },
+    [hasStudyPack, livePyqCache, subjectCode, subjectName, profile.year, profile.semester, profile.branch]
+  );
+
+  const loadLiveCards = useCallback(
+    async (force = false) => {
+      if (hasStudyPack) return;
+      if (!force && liveCardCache[cardCacheKey]?.length > 0) return;
+      const seq = ++cardReqRef.current;
+      setLoadingCards(true);
+      const studentYear = `${profile.year || '1st Year'} (${profile.semester || getDefaultSemesterForYear(profile.year || '1st Year')})`;
+      try {
+        const res = await aiFlashcards({
+          subjectCode,
+          topic: activeStudyContext.topic || subjectName,
+          count: deckMode === 'chapter' ? 12 : 5,
+          studentYear,
+          studentBranch: profile.branch || 'CSE',
+        });
+        if (seq !== cardReqRef.current) return;
+        const raw = Array.isArray(res?.cards)
+          ? res.cards
+          : Array.isArray(res?.flashcards)
+          ? res.flashcards
+          : [];
+        const normalized = raw
+          .filter((c) => c && (c.front || c.question) && (c.back || c.answer))
+          .map((c, idx) => ({
+            id: c.id || `live-fc-${subjectCode}-${idx}`,
+            front: String(c.front || c.question),
+            back: String(c.back || c.answer),
+            source: String(c.source || c.citation || `${subjectCode} Syllabus`),
+          }));
+        if (normalized.length > 0) {
+          setLiveCardCache((prev) => ({ ...prev, [cardCacheKey]: normalized }));
+        }
+      } catch {
+        // Keep clean retry button on offline error
+      } finally {
+        if (seq === cardReqRef.current) setLoadingCards(false);
+      }
+    },
+    [hasStudyPack, liveCardCache, cardCacheKey, subjectCode, activeStudyContext.topic, subjectName, deckMode, profile.year, profile.semester, profile.branch]
+  );
 
   useEffect(() => {
     setCardIndex(0);
     setFlipped(false);
     setExpandedPyqId(null);
-  }, [activeStudyContext.subjectCode, deckMode]);
+  }, [subjectCode, deckMode]);
+
+  useEffect(() => {
+    if (!examRadarOpen || hasStudyPack) return;
+    if (tab === 'pyqs') {
+      loadLivePyqs(false);
+    } else if (tab === 'flashcards') {
+      loadLiveCards(false);
+    }
+  }, [examRadarOpen, tab, subjectCode, deckMode, hasStudyPack]); // eslint-disable-line react-hooks/exhaustive-deps
 
   useEffect(() => {
     function handleSwitchTab(e) {
@@ -121,9 +216,35 @@ export default function ExamRadarDrawer() {
       {/* Scrollable Body */}
       <div className="min-h-0 flex-1 overflow-y-auto px-4 py-3.5">
         {tab === 'pyqs' ? (
-          hasStudyPack ? (
+          loadingPyqs ? (
+            <div className="flex flex-col items-center justify-center gap-2 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-card)] p-6 text-center">
+              <Loader2 className="h-5 w-5 animate-spin text-[var(--accent)]" />
+              <p className="text-[12.5px] font-medium text-[var(--text-primary)]">
+                Loading {subjectCode} exam PYQs...
+              </p>
+              <p className="text-[11px] text-[var(--text-muted)]">
+                Grounded in PEC official syllabus
+              </p>
+            </div>
+          ) : pyqList.length > 0 ? (
             <div className="space-y-3">
-              {pack.pyqs.map((pyq) => {
+              {!hasStudyPack && (
+                <div className="flex items-center justify-between gap-2 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-card)] px-2.5 py-1.5">
+                  <span className="font-mono text-[10.5px] text-[var(--text-muted)]">
+                    Live PEC Syllabus PYQs • {subjectCode}
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => loadLivePyqs(true)}
+                    title="Regenerate PYQs"
+                    className="inline-flex items-center gap-1 text-[10.5px] font-medium text-[var(--accent)] hover:underline"
+                  >
+                    <RefreshCw className="h-3 w-3" />
+                    Refresh
+                  </button>
+                </div>
+              )}
+              {pyqList.map((pyq) => {
                 const isOpen = expandedPyqId === pyq.id;
                 return (
                   <article
@@ -149,7 +270,7 @@ export default function ExamRadarDrawer() {
                           Step-by-Step Marking Scheme
                         </p>
                         <ul className="space-y-1.5 text-[11.5px] leading-relaxed text-[var(--text-secondary)]">
-                          {pyq.markingScheme.map((step, i) => (
+                          {(pyq.markingScheme || []).map((step, i) => (
                             <li key={i} className="flex items-start gap-1.5">
                               <span className="mt-1.5 h-1 w-1 shrink-0 rounded-full bg-[var(--success)]" />
                               <span>{step}</span>
@@ -178,7 +299,7 @@ export default function ExamRadarDrawer() {
 
                       <button
                         type="button"
-                        onClick={() => openStudyTopic(pack.code, pyq.shortTopic)}
+                        onClick={() => openStudyTopic(subjectCode, pyq.shortTopic || pyq.question)}
                         className="inline-flex items-center gap-1 rounded-lg border border-[var(--accent)]/30 bg-[var(--accent-soft)] px-2.5 py-1 text-[11px] font-medium text-[var(--accent)] transition-colors hover:bg-[var(--accent)] hover:text-white"
                       >
                         <BookOpen className="h-3 w-3" />
@@ -193,25 +314,19 @@ export default function ExamRadarDrawer() {
             <div className="rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-card)] p-4 text-center">
               <FileText className="mx-auto h-6 w-6 text-[var(--text-muted)]" />
               <p className="mt-2.5 font-serif text-[15px] font-medium text-[var(--text-primary)]">
-                No pre-loaded PYQs for <span className="font-mono">{subjectCode}</span> yet
+                Generate PYQs for <span className="font-mono">{subjectCode}</span>
               </p>
               <p className="mt-1 text-[12px] leading-relaxed text-[var(--text-secondary)]">
-                Ask Gemini in the AI Study Room for practice questions, or upload your PYQ PDFs in Sources &amp; Files.
+                Pull high-yield PEC exam questions grounded in your official syllabus corpus.
               </p>
               <div className="mt-3.5 flex flex-col gap-2">
                 <button
                   type="button"
-                  onClick={() =>
-                    openStudyTopic(
-                      subjectCode,
-                      `Important exam PYQs for ${subjectCode}`,
-                      { autoSend: true }
-                    )
-                  }
+                  onClick={() => loadLivePyqs(true)}
                   className="inline-flex w-full items-center justify-center gap-1.5 rounded-lg bg-[var(--accent)] px-3 py-2 text-[12px] font-medium text-white transition-colors hover:bg-[var(--accent-hover)]"
                 >
-                  <BookOpen className="h-3.5 w-3.5" />
-                  Generate PYQs in AI Room
+                  <RefreshCw className="h-3.5 w-3.5" />
+                  Load Live {subjectCode} PYQs
                 </button>
                 <button
                   type="button"
@@ -223,7 +338,17 @@ export default function ExamRadarDrawer() {
               </div>
             </div>
           )
-        ) : hasStudyPack ? (
+        ) : loadingCards ? (
+          <div className="flex flex-col items-center justify-center gap-2 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-card)] p-6 text-center">
+            <Loader2 className="h-5 w-5 animate-spin text-[var(--accent)]" />
+            <p className="text-[12.5px] font-medium text-[var(--text-primary)]">
+              Generating {subjectCode} flashcards...
+            </p>
+            <p className="text-[11px] text-[var(--text-muted)]">
+              Grounded in PEC official syllabus
+            </p>
+          </div>
+        ) : cards.length > 0 ? (
           <div className="space-y-3">
             {/* Deck Size Toggle */}
             <div className="flex items-center justify-between gap-2">
@@ -321,19 +446,19 @@ export default function ExamRadarDrawer() {
           <div className="rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-card)] p-4 text-center">
             <Layers className="mx-auto h-6 w-6 text-[var(--text-muted)]" />
             <p className="mt-2.5 font-serif text-[15px] font-medium text-[var(--text-primary)]">
-              No pre-loaded flashcards for <span className="font-mono">{subjectCode}</span> yet
+              Generate Flashcards for <span className="font-mono">{subjectCode}</span>
             </p>
             <p className="mt-1 text-[12px] leading-relaxed text-[var(--text-secondary)]">
-              Generate live flashcards inside the AI Study Room or upload your notes in Sources &amp; Files.
+              Create instant revision cards directly from your PEC syllabus.
             </p>
             <div className="mt-3.5 flex flex-col gap-2">
               <button
                 type="button"
-                onClick={() => openStudyTopic(subjectCode, activeStudyContext.topic || '')}
+                onClick={() => loadLiveCards(true)}
                 className="inline-flex w-full items-center justify-center gap-1.5 rounded-lg bg-[var(--accent)] px-3 py-2 text-[12px] font-medium text-white transition-colors hover:bg-[var(--accent-hover)]"
               >
-                <BookOpen className="h-3.5 w-3.5" />
-                Open AI Study Room
+                <RefreshCw className="h-3.5 w-3.5" />
+                Load Live {subjectCode} Flashcards
               </button>
               <button
                 type="button"
