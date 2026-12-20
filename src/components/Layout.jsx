@@ -24,6 +24,9 @@ import {
   Sun,
   Moon,
   Menu,
+  LogIn,
+  LogOut,
+  CheckCircle2,
 } from 'lucide-react';
 import SaarthiLogo from './SaarthiLogo';
 import ExamRadarDrawer from './ExamRadarDrawer';
@@ -78,6 +81,9 @@ export default function Layout({ children }) {
     personalFiles,
     resetOnboarding,
     activeStudyContext,
+    authUser,
+    openAuthModal,
+    signOut,
   } = useApp();
 
   const [trackerOpen, setTrackerOpen] = useState(false);
@@ -307,27 +313,57 @@ export default function Layout({ children }) {
           {/* Bottom Profile Card / Mini Avatar */}
           <div className="shrink-0 border-t border-[var(--border-subtle)] p-2.5">
             {sidebarOpen ? (
-              <div className="flex items-center gap-2.5 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-card)] px-2.5 py-2">
-                <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-[var(--accent-soft)] font-serif text-[13px] font-semibold text-[var(--accent)]">
-                  {getInitials(profile.name)}
+              <div className="space-y-2 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-card)] px-2.5 py-2">
+                <div className="flex items-center gap-2.5">
+                  <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-[var(--accent-soft)] font-serif text-[13px] font-semibold text-[var(--accent)]">
+                    {getInitials(profile.name)}
+                  </div>
+                  <div className="min-w-0 flex-1">
+                    <div className="flex items-center gap-1">
+                      <p className="truncate whitespace-nowrap text-[13px] font-medium text-[var(--text-primary)]">
+                        {profile.name}
+                      </p>
+                      {authUser && (
+                        <CheckCircle2
+                          title={`Signed in as ${authUser.email}`}
+                          className="h-3.5 w-3.5 shrink-0 text-[var(--success)]"
+                        />
+                      )}
+                    </div>
+                    <p className="truncate whitespace-nowrap text-[11px] text-[var(--text-muted)]">
+                      {profile.year} • {profile.branch} • PEC
+                    </p>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={resetOnboarding}
+                    title="Re-open Onboarding Wizard"
+                    aria-label="Re-open Onboarding Wizard"
+                    className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg text-[var(--text-muted)] transition-colors hover:bg-[var(--bg-elevated)] hover:text-[var(--accent)]"
+                  >
+                    <RotateCcw className="h-3.5 w-3.5" />
+                  </button>
                 </div>
-                <div className="min-w-0 flex-1">
-                  <p className="truncate whitespace-nowrap text-[13px] font-medium text-[var(--text-primary)]">
-                    {profile.name}
-                  </p>
-                  <p className="truncate whitespace-nowrap text-[11px] text-[var(--text-muted)]">
-                    {profile.year} • {profile.branch} • PEC
-                  </p>
-                </div>
-                <button
-                  type="button"
-                  onClick={resetOnboarding}
-                  title="Re-open Onboarding Wizard"
-                  aria-label="Re-open Onboarding Wizard"
-                  className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg text-[var(--text-muted)] transition-colors hover:bg-[var(--bg-elevated)] hover:text-[var(--accent)]"
-                >
-                  <RotateCcw className="h-3.5 w-3.5" />
-                </button>
+
+                {authUser ? (
+                  <button
+                    type="button"
+                    onClick={signOut}
+                    className="flex w-full items-center justify-center gap-1.5 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-elevated)] py-1.5 text-[11.5px] font-medium text-[var(--text-secondary)] transition-colors hover:border-[var(--border-strong)] hover:text-[var(--text-primary)]"
+                  >
+                    <LogOut className="h-3 w-3" />
+                    Sign Out
+                  </button>
+                ) : (
+                  <button
+                    type="button"
+                    onClick={() => openAuthModal('login')}
+                    className="flex w-full items-center justify-center gap-1.5 rounded-lg border border-[var(--accent)]/35 bg-[var(--accent-soft)] py-1.5 text-[11.5px] font-medium text-[var(--accent)] transition-colors hover:bg-[var(--accent)] hover:text-white"
+                  >
+                    <LogIn className="h-3 w-3" />
+                    Sign In
+                  </button>
+                )}
               </div>
             ) : (
               <div className="flex justify-center py-1">

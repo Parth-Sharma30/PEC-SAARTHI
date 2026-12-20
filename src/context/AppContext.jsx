@@ -5,6 +5,9 @@ import {
   toggleDocument,
   deleteDocument,
   aiTimetable,
+  authMe,
+  getAuthToken,
+  clearAuthToken,
 } from '../api/client';
 
 const STORAGE_KEY = 'pec_saarthi_v1';
@@ -188,11 +191,13 @@ export const DEFAULT_SUBJECTS = [
 
 export const DEFAULT_PROFILE = {
   name: 'Parth Sharma',
+  email: '',
   rollNo: '25103042',
   year: '1st Year',
   branch: 'CSE',
   targetCgpa: 9.0,
   currentCgpa: computeCreditWeightedSgpa(DEFAULT_SUBJECTS),
+  examName: 'End-Sem',
   examType: 'End-Sem',
   examDate: '2027-01-08',
   dailyHours: 4,
@@ -343,6 +348,8 @@ function loadPersistedState() {
       targetCgpa: toFiniteNumber(rawProfile.targetCgpa, seed.profile.targetCgpa, 0, 10),
       dailyHours: toFiniteNumber(rawProfile.dailyHours, seed.profile.dailyHours, 1, 16),
       streakDays: toFiniteNumber(rawProfile.streakDays, seed.profile.streakDays, 0, 9999),
+      examName: rawProfile.examName || rawProfile.examType || seed.profile.examName,
+      examDate: typeof rawProfile.examDate === 'string' ? rawProfile.examDate : seed.profile.examDate,
       onboardingComplete: Boolean(rawProfile.onboardingComplete),
     };
 
@@ -439,6 +446,9 @@ export function AppProvider({ children }) {
   });
 
   const [pendingRoomCode, setPendingRoomCode] = useState(readInitialRoomParam);
+  const [authUser, setAuthUser] = useState(null);
+  const [authModalOpen, setAuthModalOpen] = useState(false);
+  const [authModalMode, setAuthModalMode] = useState('login');
   const [backendStatus, setBackendStatus] = useState({
     online: false,
     geminiConfigured: false,
@@ -451,6 +461,76 @@ export function AppProvider({ children }) {
   useEffect(() => {
     persistState(state);
   }, [state]);
+
+  useEffect(() => {
+    let active = true;
+    const token = getAuthToken();
+    if (!token) return undefined;
+    authMe(token)
+      .then((res) => {
+        if (!active || !res?.user) return;
+        setAuthUser(res.user);
+        setState((prev) => ({
+          ...prev,
+          profile: {
+            ...prev.profile,
+            name: res.user.name || prev.profile.name,
+            email: res.user.email || prev.profile.email || '',
+            rollNo: res.user.rollNo || prev.profile.rollNo,
+          },
+        }));
+      })
+      .catch(() => {
+        if (!active) return;
+        clearAuthToken();
+        setAuthUser(null);
+      });
+    return () => {
+      active = false;
+    };
+  }, []);
+
+  const openAuthModal = useCallback((mode = 'login') => {
+    setAuthModalMode(mode === 'signup' ? 'signup' : 'login');
+    setAuthModalOpen(true);
+  }, []);
+
+  const closeAuthModal = useCallback(() => {
+    setAuthModalOpen(false);
+  }, []);
+
+  const continueAsGuest = useCallback(() => {
+    setAuthModalOpen(false);
+  }, []);
+
+  const applyAuthenticatedUser = useCallback((user) => {
+    if (!user) return;
+    setAuthUser(user);
+    setAuthModalOpen(false);
+    setState((prev) => ({
+      ...prev,
+      profile: {
+        ...prev.profile,
+        name: user.name || prev.profile.name,
+        email: user.email || '',
+        rollNo: user.rollNo || prev.profile.rollNo,
+        year: user.year || prev.profile.year,
+        branch: user.branch || prev.profile.branch,
+      },
+    }));
+  }, []);
+
+  const signOut = useCallback(() => {
+    clearAuthToken();
+    setAuthUser(null);
+    setState((prev) => ({
+      ...prev,
+      profile: {
+        ...prev.profile,
+        email: '',
+      },
+    }));
+  }, []);
 
   useEffect(() => {
     let active = true;
@@ -960,6 +1040,9 @@ export function AppProvider({ children }) {
 
       const computedSgpa = computeCreditWeightedSgpa(nextSubjects);
       const targetCgpa = toFiniteNumber(formData.targetCgpa, prev.profile.targetCgpa, 4, 10);
+      const chosenExamName = (formData.examName || formData.examType || 'End-Sem').trim();
+      const chosenExamDate =
+        typeof formData.examDate === 'string' ? formData.examDate.trim() : '';
 
       const nextProfile = {
         ...prev.profile,
@@ -969,8 +1052,9 @@ export function AppProvider({ children }) {
         branch: formData.branch || prev.profile.branch,
         targetCgpa,
         currentCgpa: computedSgpa,
-        examType: formData.examType || prev.profile.examType,
-        examDate: formData.examDate || prev.profile.examDate,
+        examName: chosenExamName,
+        examType: chosenExamName,
+        examDate: chosenExamDate,
         dailyHours: toFiniteNumber(formData.dailyHours, prev.profile.dailyHours, 1, 16),
         streakDays: 1,
         onboardingComplete: true,
@@ -987,6 +1071,7 @@ export function AppProvider({ children }) {
         profile: nextProfile,
         subjects: nextSubjects,
         todayBlocks: freshBlocks,
+        personalFiles: [],
         solvedPyqIds: [],
         cgpaBoostLog: [],
         cgpaHistory: buildCgpaHistory(computedSgpa, targetCgpa),
@@ -1069,6 +1154,14 @@ export function AppProvider({ children }) {
       ...state,
       ...derived,
       backendStatus,
+      authUser,
+      authModalOpen,
+      authModalMode,
+      openAuthModal,
+      closeAuthModal,
+      continueAsGuest,
+      applyAuthenticatedUser,
+      signOut,
       pendingRoomCode,
       clearPendingRoomCode,
       setActiveView,
@@ -1098,6 +1191,14 @@ export function AppProvider({ children }) {
       state,
       derived,
       backendStatus,
+      authUser,
+      authModalOpen,
+      authModalMode,
+      openAuthModal,
+      closeAuthModal,
+      continueAsGuest,
+      applyAuthenticatedUser,
+      signOut,
       pendingRoomCode,
       clearPendingRoomCode,
       setActiveView,

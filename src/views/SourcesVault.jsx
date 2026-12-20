@@ -64,6 +64,12 @@ export default function SourcesVault() {
   const timerRef = useRef(null);
 
   useEffect(() => {
+    if (subjects.length > 0 && !subjects.some((s) => s.code === uploadSubject)) {
+      setUploadSubject(subjects[0].code);
+    }
+  }, [subjects, uploadSubject]);
+
+  useEffect(() => {
     return () => {
       if (timerRef.current) clearTimeout(timerRef.current);
     };

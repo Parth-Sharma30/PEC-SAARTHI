@@ -41,11 +41,11 @@ const PYQ_ALERTS = [
 ];
 
 function getDaysUntilExam(examDate) {
-  if (!examDate) return 0;
+  if (!examDate || typeof examDate !== 'string' || !examDate.trim()) return null;
   const now = new Date();
   const todayMidnight = new Date(now.getFullYear(), now.getMonth(), now.getDate());
-  const target = new Date(`${examDate}T00:00:00`);
-  if (Number.isNaN(target.getTime())) return 0;
+  const target = new Date(`${examDate.trim()}T00:00:00`);
+  if (Number.isNaN(target.getTime())) return null;
   return Math.max(0, Math.round((target - todayMidnight) / (1000 * 60 * 60 * 24)));
 }
 
@@ -74,11 +74,9 @@ export default function Dashboard() {
   const completedTasks = todayBlocks.filter((b) => b.completed).length;
   const completionPct = totalTasks === 0 ? 0 : Math.round((completedTasks / totalTasks) * 100);
 
-  const activePackPdfCount = subjects
-    .filter((s) => s.pecPackActive)
-    .reduce((sum, s) => sum + (s.pdfCount || 0), 0);
-  const activePersonalCount = personalFiles.filter((f) => f.active).length;
-  const totalSourcesReady = activePackPdfCount + activePersonalCount;
+  const activeOfficialPacks = subjects.filter((s) => s.pecPackActive && !s.isCustom).length;
+  const totalSourcesReady = activeOfficialPacks + personalFiles.length;
+  const examLabel = profile.examName || profile.examType || 'Exam';
 
   const activeBlockId = (
     todayBlocks.find((b) => !b.completed && b.status === 'active') ||
@@ -104,8 +102,23 @@ export default function Dashboard() {
           Welcome back, {firstName}
         </h1>
         <p className="mt-2 text-sm text-[var(--text-secondary)]">
-          {profile.year} {profile.branch} • {daysRemaining} days until {profile.examType} •{' '}
-          {profile.streakDays}-day study streak
+          {profile.year} {profile.branch} •{' '}
+          {daysRemaining === null ? (
+            <button
+              type="button"
+              onClick={() => setActiveView('settings')}
+              className="underline decoration-[var(--border-strong)] underline-offset-2 transition-colors hover:text-[var(--accent)] hover:decoration-[var(--accent)]"
+            >
+              Set exam date in Settings
+            </button>
+          ) : daysRemaining === 0 ? (
+            <span className="font-medium text-[var(--accent)]">Exam today!</span>
+          ) : (
+            <>
+              {daysRemaining} {daysRemaining === 1 ? 'day' : 'days'} until {examLabel}
+            </>
+          )}{' '}
+          • {profile.streakDays}-day study streak
         </p>
 
         <form
@@ -195,10 +208,11 @@ export default function Dashboard() {
             <span className="font-serif text-3xl font-medium text-[var(--text-primary)]">
               {totalSourcesReady}
             </span>
-            <span className="text-sm text-[var(--text-muted)]">PDFs</span>
+            <span className="text-sm text-[var(--text-muted)]">sources</span>
           </div>
           <p className="mt-2 text-xs text-[var(--text-secondary)]">
-            PEC Vault + {personalFiles.length} uploads
+            {activeOfficialPacks} PEC {activeOfficialPacks === 1 ? 'pack' : 'packs'} +{' '}
+            {personalFiles.length} {personalFiles.length === 1 ? 'upload' : 'uploads'}
           </p>
         </button>
       </section>

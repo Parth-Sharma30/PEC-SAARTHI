@@ -2,6 +2,7 @@ import { lazy, Suspense } from 'react';
 import { AppProvider, useApp } from './context/AppContext';
 import Layout from './components/Layout';
 import OnboardingWizard from './components/OnboardingWizard';
+import AuthModal from './components/AuthModal';
 import Dashboard from './views/Dashboard';
 
 const AIStudyRoom = lazy(() => import('./views/AIStudyRoom'));
@@ -28,7 +29,12 @@ function AppShell() {
   const { profile, activeView } = useApp();
 
   if (!profile.onboardingComplete) {
-    return <OnboardingWizard />;
+    return (
+      <>
+        <OnboardingWizard />
+        <AuthModal />
+      </>
+    );
   }
 
   let viewContent;
@@ -61,9 +67,12 @@ function AppShell() {
   }
 
   return (
-    <Layout>
-      <Suspense fallback={<ViewFallback />}>{viewContent}</Suspense>
-    </Layout>
+    <>
+      <Layout>
+        <Suspense fallback={<ViewFallback />}>{viewContent}</Suspense>
+      </Layout>
+      <AuthModal />
+    </>
   );
 }
 

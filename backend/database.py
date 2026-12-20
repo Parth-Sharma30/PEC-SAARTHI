@@ -118,6 +118,18 @@ def init_db() -> None:
                 updated_at TEXT NOT NULL,
                 PRIMARY KEY (room_code, member_name)
             );
+
+            CREATE TABLE IF NOT EXISTS users (
+                id TEXT PRIMARY KEY,
+                name TEXT NOT NULL,
+                email TEXT UNIQUE NOT NULL,
+                password_hash TEXT NOT NULL,
+                salt TEXT NOT NULL,
+                roll_no TEXT DEFAULT '',
+                year TEXT NOT NULL DEFAULT '1st Year',
+                branch TEXT NOT NULL DEFAULT 'CSE',
+                created_at TEXT NOT NULL
+            );
             """
         )
         conn.commit()
@@ -368,3 +380,56 @@ def get_room_shared_summary(room_code: str) -> dict[str, Any] | None:
         return obj if isinstance(obj, dict) and obj else None
     except json.JSONDecodeError:
         return None
+
+
+def format_user_row(row: sqlite3.Row) -> dict[str, Any]:
+    return {
+        "id": row["id"],
+        "name": row["name"],
+        "email": row["email"],
+        "rollNo": row["roll_no"] or "",
+        "year": row["year"] or "1st Year",
+        "branch": row["branch"] or "CSE",
+        "createdAt": row["created_at"],
+    }
+
+
+def create_user(
+    user_id: str,
+    name: str,
+    email: str,
+    password_hash: str,
+    salt: str,
+    roll_no: str = "",
+    year: str = "1st Year",
+    branch: str = "CSE",
+) -> dict[str, Any]:
+    """Insert a new user record into SQLite and return the public user dict."""
+    now = utc_now_iso()
+    clean_email = email.strip().lower()
+    with get_connection() as conn:
+        conn.execute(
+            """
+            INSERT INTO users (id, name, email, password_hash, salt, roll_no, year, branch, created_at)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+            """,
+            (user_id, name.strip(), clean_email, password_hash, salt, roll_no.strip(), year, branch, now),
+        )
+        conn.commit()
+        row = conn.execute("SELECT * FROM users WHERE id = ?", (user_id,)).fetchone()
+    return format_user_row(row)
+
+
+def get_user_by_email(email: str) -> sqlite3.Row | None:
+    clean_email = (email or "").strip().lower()
+    if not clean_email:
+        return None
+    with get_connection() as conn:
+        return conn.execute("SELECT * FROM users WHERE email = ?", (clean_email,)).fetchone()
+
+
+def get_user_by_id(user_id: str) -> sqlite3.Row | None:
+    if not user_id:
+        return None
+    with get_connection() as conn:
+        return conn.execute("SELECT * FROM users WHERE id = ?", (user_id,)).fetchone()

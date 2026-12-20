@@ -2,9 +2,14 @@
 
 from __future__ import annotations
 
+import base64
+import hashlib
+import hmac
 import json
 import os
 import re
+import secrets
+import sqlite3
 import time
 import uuid
 from contextlib import asynccontextmanager
@@ -12,7 +17,7 @@ from pathlib import Path
 from typing import Any, Optional
 
 from dotenv import load_dotenv
-from fastapi import FastAPI, File, Form, HTTPException, UploadFile, WebSocket, WebSocketDisconnect
+from fastapi import FastAPI, File, Form, Header, HTTPException, UploadFile, WebSocket, WebSocketDisconnect
 from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel, Field
 
@@ -33,11 +38,15 @@ from database import (
     BACKEND_DIR,
     UPLOADS_DIR,
     count_page_embeddings,
+    create_user,
     delete_embeddings_for_doc,
     format_block_row,
     format_document_meta,
     format_profile_row,
+    format_user_row,
     get_connection,
+    get_user_by_email,
+    get_user_by_id,
     init_db,
     utc_now_iso,
 )
@@ -84,7 +93,82 @@ def _safe_filename(raw_name: str) -> str:
     return cleaned or "uploaded_notes.pdf"
 
 
+def _get_auth_secret() -> bytes:
+    secret = (os.getenv("AUTH_SECRET") or "pec-saarthi-dev-auth-secret-change-in-prod").strip()
+    return secret.encode("utf-8")
+
+
+def _hash_password(password: str, salt: Optional[str] = None) -> tuple[str, str]:
+    use_salt = salt or secrets.token_hex(16)
+    digest = hashlib.pbkdf2_hmac(
+        "sha256",
+        password.encode("utf-8"),
+        use_salt.encode("utf-8"),
+        120_000,
+    ).hex()
+    return digest, use_salt
+
+
+def _verify_password(password: str, stored_hash: str, salt: str) -> bool:
+    computed, _ = _hash_password(password, salt)
+    return hmac.compare_digest(computed, stored_hash or "")
+
+
+def _b64url_encode(raw: bytes) -> str:
+    return base64.urlsafe_b64encode(raw).rstrip(b"=").decode("ascii")
+
+
+def _b64url_decode(data: str) -> bytes:
+    padding = "=" * (-len(data) % 4)
+    return base64.urlsafe_b64decode(data + padding)
+
+
+def _create_session_token(user_id: str, email: str, ttl_seconds: int = 60 * 60 * 24 * 30) -> str:
+    payload = {"sub": user_id, "email": email, "exp": int(time.time()) + ttl_seconds}
+    payload_b64 = _b64url_encode(json.dumps(payload, separators=(",", ":")).encode("utf-8"))
+    sig = hmac.new(_get_auth_secret(), payload_b64.encode("ascii"), hashlib.sha256).digest()
+    return f"{payload_b64}.{_b64url_encode(sig)}"
+
+
+def _decode_session_token(token: str) -> Optional[dict[str, Any]]:
+    try:
+        parts = (token or "").strip().split(".")
+        if len(parts) != 2:
+            return None
+        payload_b64, sig_b64 = parts
+        expected_sig = _b64url_encode(
+            hmac.new(_get_auth_secret(), payload_b64.encode("ascii"), hashlib.sha256).digest()
+        )
+        if not hmac.compare_digest(sig_b64, expected_sig):
+            return None
+        payload = json.loads(_b64url_decode(payload_b64).decode("utf-8"))
+        if not isinstance(payload, dict):
+            return None
+        if int(payload.get("exp", 0)) < int(time.time()):
+            return None
+        return payload
+    except Exception:
+        return None
+
+
+_EMAIL_RE = re.compile(r"^[^@\s]+@[^@\s]+\.[^@\s]+$")
+
+
 # ==================== Pydantic Schemas ====================
+class AuthSignupRequest(BaseModel):
+    name: str = Field(..., min_length=1)
+    email: str = Field(..., min_length=3)
+    password: str = Field(..., min_length=6)
+    rollNo: str = ""
+    year: str = "1st Year"
+    branch: str = "CSE"
+
+
+class AuthLoginRequest(BaseModel):
+    email: str = Field(..., min_length=3)
+    password: str = Field(..., min_length=1)
+
+
 class ProfileUpdate(BaseModel):
     name: Optional[str] = None
     rollNo: Optional[str] = None
@@ -115,17 +199,23 @@ class QuizRequest(BaseModel):
     subject_code: str = "PH-101"
     topic: str = ""
     count: int = Field(default=5, ge=1, le=10)
+    student_year: str = "1st Year"
+    student_branch: str = "CSE"
 
 
 class FlashcardsRequest(BaseModel):
     subject_code: str = "PH-101"
     topic: str = ""
     count: int = Field(default=5, ge=1, le=25)
+    student_year: str = "1st Year"
+    student_branch: str = "CSE"
 
 
 class CheatSheetRequest(BaseModel):
     subject_code: str = "PH-101"
     topic: str = ""
+    student_year: str = "1st Year"
+    student_branch: str = "CSE"
 
 
 class SolveBoardRequest(BaseModel):
@@ -468,6 +558,65 @@ def toggle_pyq(pyq_id: str, payload: Optional[PyqToggleBody] = None) -> dict[str
     }
 
 
+# ==================== Authentication ====================
+@app.post("/api/auth/signup")
+def auth_signup(payload: AuthSignupRequest) -> dict[str, Any]:
+    name = payload.name.strip()
+    email = payload.email.strip().lower()
+    if not name:
+        raise HTTPException(status_code=400, detail="Please enter your full name.")
+    if not _EMAIL_RE.match(email):
+        raise HTTPException(status_code=400, detail="Please enter a valid email address.")
+    if len(payload.password) < 6:
+        raise HTTPException(status_code=400, detail="Password must be at least 6 characters.")
+    if get_user_by_email(email) is not None:
+        raise HTTPException(status_code=409, detail="An account with this email already exists.")
+
+    pw_hash, salt = _hash_password(payload.password)
+    user_id = f"usr-{uuid.uuid4().hex[:12]}"
+    try:
+        user = create_user(
+            user_id=user_id,
+            name=name,
+            email=email,
+            password_hash=pw_hash,
+            salt=salt,
+            roll_no=payload.rollNo or "",
+            year=payload.year or "1st Year",
+            branch=payload.branch or "CSE",
+        )
+    except sqlite3.IntegrityError:
+        raise HTTPException(status_code=409, detail="An account with this email already exists.")
+
+    token = _create_session_token(user["id"], user["email"])
+    return {"token": token, "user": user}
+
+
+@app.post("/api/auth/login")
+def auth_login(payload: AuthLoginRequest) -> dict[str, Any]:
+    email = payload.email.strip().lower()
+    row = get_user_by_email(email)
+    if not row or not _verify_password(payload.password, row["password_hash"], row["salt"]):
+        raise HTTPException(status_code=401, detail="Invalid email or password.")
+    user = format_user_row(row)
+    token = _create_session_token(user["id"], user["email"])
+    return {"token": token, "user": user}
+
+
+@app.get("/api/auth/me")
+def auth_me(authorization: Optional[str] = Header(default=None)) -> dict[str, Any]:
+    if not authorization or not authorization.lower().startswith("bearer "):
+        raise HTTPException(status_code=401, detail="Missing authentication token.")
+    token = authorization.split(" ", 1)[1].strip()
+    claims = _decode_session_token(token)
+    if not claims or not claims.get("sub"):
+        raise HTTPException(status_code=401, detail="Invalid or expired session token.")
+    row = get_user_by_id(str(claims["sub"]))
+    if not row:
+        raise HTTPException(status_code=401, detail="Account not found.")
+    return {"user": format_user_row(row)}
+
+
 # ==================== AI Engine Endpoints (Gemini 3.1 Flash Lite) ====================
 @app.post("/api/ai/explain")
 async def ai_explain(
@@ -475,6 +624,9 @@ async def ai_explain(
     topic: str = Form(""),
     query: str = Form(...),
     history: str = Form("[]"),
+    student_year: str = Form("1st Year"),
+    student_branch: str = Form("CSE"),
+    enrolled_subjects: str = Form("[]"),
     image: Optional[UploadFile] = File(None),
 ) -> dict[str, Any]:
     img_bytes: Optional[bytes] = None
@@ -498,6 +650,14 @@ async def ai_explain(
     except json.JSONDecodeError:
         parsed_history = []
 
+    parsed_enrolled: list[str] = []
+    try:
+        loaded_sub = json.loads(enrolled_subjects or "[]")
+        if isinstance(loaded_sub, list):
+            parsed_enrolled = [str(s).strip().upper() for s in loaded_sub if str(s).strip()]
+    except json.JSONDecodeError:
+        parsed_enrolled = []
+
     return explain_topic(
         subject_code=subject_code,
         topic=topic,
@@ -506,6 +666,9 @@ async def ai_explain(
         image_mime=img_mime,
         image_name=img_name,
         history=parsed_history,
+        student_year=student_year,
+        student_branch=student_branch,
+        enrolled_subjects=parsed_enrolled,
     )
 
 
@@ -515,6 +678,8 @@ def ai_quiz(payload: QuizRequest) -> dict[str, Any]:
         subject_code=payload.subject_code,
         topic=payload.topic,
         count=payload.count,
+        student_year=payload.student_year,
+        student_branch=payload.student_branch,
     )
 
 
@@ -524,6 +689,8 @@ def ai_flashcards(payload: FlashcardsRequest) -> dict[str, Any]:
         subject_code=payload.subject_code,
         topic=payload.topic,
         count=payload.count,
+        student_year=payload.student_year,
+        student_branch=payload.student_branch,
     )
 
 
@@ -532,6 +699,8 @@ def ai_cheatsheet(payload: CheatSheetRequest) -> dict[str, Any]:
     return generate_cheatsheet(
         subject_code=payload.subject_code,
         topic=payload.topic,
+        student_year=payload.student_year,
+        student_branch=payload.student_branch,
     )
 
 

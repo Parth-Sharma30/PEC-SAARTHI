@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import {
   ArrowRight,
   ArrowLeft,
@@ -15,19 +15,10 @@ import {
 } from 'lucide-react';
 import SaarthiLogo from './SaarthiLogo';
 import { DEFAULT_SUBJECTS, useApp } from '../context/AppContext';
+import { PEC_BRANCHES, getRecommendedSubjects } from '../data/pecStudyData';
 
 const YEARS = ['1st Year', '2nd Year', '3rd Year', '4th Year'];
-const BRANCHES = [
-  'CSE',
-  'CSE-DS',
-  'ECE',
-  'EE',
-  'Mechanical',
-  'Civil',
-  'Aerospace',
-  'Metallurgy',
-  'Production',
-];
+const BRANCHES = PEC_BRANCHES;
 const CUSTOM_COLORS = ['#0F766E', '#9333EA', '#C2410C', '#2563EB', '#4D7C0F'];
 
 const STEPS = [
@@ -43,27 +34,57 @@ const READINESS_LEVELS = [
   { label: 'Strong', value: 85 },
 ];
 
+const EXAM_OPTIONS = ['Mid-Sem', 'End-Sem', 'Minor / Quiz'];
+
+function getTodayIsoLocal() {
+  const now = new Date();
+  const y = now.getFullYear();
+  const m = String(now.getMonth() + 1).padStart(2, '0');
+  const d = String(now.getDate()).padStart(2, '0');
+  return `${y}-${m}-${d}`;
+}
+
 export default function OnboardingWizard() {
-  const { profile, subjects, theme, toggleTheme, completeOnboarding, loadDemoProfile } = useApp();
+  const { profile, theme, toggleTheme, completeOnboarding, loadDemoProfile, openAuthModal } = useApp();
 
   const isFreshUser = !profile.onboardingComplete;
+  const todayIso = getTodayIsoLocal();
   const [step, setStep] = useState(1);
   const [name, setName] = useState(isFreshUser ? '' : profile.name || '');
   const [rollNo, setRollNo] = useState(isFreshUser ? '' : profile.rollNo || '');
   const [year, setYear] = useState(profile.year || '1st Year');
-  const [branch, setBranch] = useState(profile.branch || 'CSE');
-
-  const initialList = subjects.length > 0 ? subjects : DEFAULT_SUBJECTS;
-  const [subjectItems, setSubjectItems] = useState(
-    initialList.map((s) => ({ ...s, readiness: 35, selected: true }))
+  const [branch, setBranch] = useState(
+    PEC_BRANCHES.includes(profile.branch) ? profile.branch : 'CSE'
   );
+
+  const [subjectItems, setSubjectItems] = useState(() =>
+    getRecommendedSubjects(
+      profile.year || '1st Year',
+      PEC_BRANCHES.includes(profile.branch) ? profile.branch : 'CSE'
+    ).map((s, idx) => ({ ...s, readiness: 35, selected: idx < 4 }))
+  );
+
+  useEffect(() => {
+    setSubjectItems((prev) => {
+      const userAdded = prev.filter((item) => item.addedManually);
+      const recommended = getRecommendedSubjects(year, branch).map((s, idx) => ({
+        ...s,
+        readiness: 35,
+        selected: idx < 4,
+      }));
+      const seen = new Set(recommended.map((s) => s.code));
+      return [...recommended, ...userAdded.filter((u) => !seen.has(u.code))];
+    });
+  }, [year, branch]);
   const [customCode, setCustomCode] = useState('');
   const [customName, setCustomName] = useState('');
 
   const [targetCgpa, setTargetCgpa] = useState(Number(profile.targetCgpa ?? 9.0));
   const [currentCgpa, setCurrentCgpa] = useState(Number(profile.currentCgpa ?? 7.8));
-  const [examType, setExamType] = useState(profile.examType || 'End-Sem');
-  const [examDate, setExamDate] = useState(profile.examDate || '2027-01-08');
+  const [examName, setExamName] = useState(
+    isFreshUser ? 'End-Sem' : profile.examName || profile.examType || 'End-Sem'
+  );
+  const [examDate, setExamDate] = useState(isFreshUser ? '' : profile.examDate || '');
   const [dailyHours, setDailyHours] = useState(Number(profile.dailyHours ?? 4));
 
   const selectedCount = subjectItems.filter((s) => s.selected).length;
@@ -107,6 +128,7 @@ export default function OnboardingWizard() {
         color,
         selected: true,
         isCustom: true,
+        addedManually: true,
       },
     ]);
     setCustomCode('');
@@ -129,8 +151,9 @@ export default function OnboardingWizard() {
           : DEFAULT_SUBJECTS.map((s) => ({ ...s, readiness: 35 })),
       targetCgpa,
       currentCgpa,
-      examType,
-      examDate,
+      examName,
+      examType: examName,
+      examDate: examDate.trim(),
       dailyHours,
     });
   }
@@ -363,9 +386,9 @@ export default function OnboardingWizard() {
                           </span>
                         </div>
                         <div className="mt-1 inline-flex items-center rounded-full border border-[var(--success)]/25 bg-[var(--success)]/10 px-2 py-0.5 text-[10.5px] font-medium text-[var(--success)]">
-                          {sub.isCustom
-                            ? 'Custom Subject Ready for Your PDFs'
-                            : 'PEC Official Notes & PYQs Ready'}
+                          {sub.hasOfficialCorpus
+                            ? 'PEC Official Syllabus / PYQs Ready'
+                            : 'Gemini AI Ready • Upload PDFs for page citations'}
                         </div>
                       </div>
                     </button>
@@ -492,21 +515,21 @@ export default function OnboardingWizard() {
                 </div>
               </div>
 
-              <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+              <div className="space-y-4">
                 <div>
                   <label className="mb-2 block text-[12px] font-medium text-[var(--text-secondary)]">
-                    Upcoming Exam Type
+                    Next Exam Type
                   </label>
-                  <div className="grid grid-cols-2 gap-1 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-sidebar)] p-1">
-                    {['Mid-Sem', 'End-Sem'].map((t) => (
+                  <div className="flex flex-wrap gap-2">
+                    {EXAM_OPTIONS.map((t) => (
                       <button
                         key={t}
                         type="button"
-                        onClick={() => setExamType(t)}
-                        className={`rounded-lg py-2 text-[12.5px] font-medium transition-colors ${
-                          examType === t
-                            ? 'bg-[var(--accent)] text-white'
-                            : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
+                        onClick={() => setExamName(t)}
+                        className={`rounded-full border px-3.5 py-1.5 text-[12.5px] font-medium transition-colors ${
+                          examName === t
+                            ? 'border-[var(--accent)] bg-[var(--accent)] text-white'
+                            : 'border-[var(--border-subtle)] bg-[var(--bg-elevated)] text-[var(--text-secondary)] hover:border-[var(--border-strong)] hover:text-[var(--text-primary)]'
                         }`}
                       >
                         {t}
@@ -516,16 +539,35 @@ export default function OnboardingWizard() {
                 </div>
 
                 <div>
-                  <label className="mb-2 flex items-center gap-1.5 text-[12px] font-medium text-[var(--text-secondary)]">
-                    <Calendar className="h-3.5 w-3.5 text-[var(--accent)]" />
-                    Exam Date
-                  </label>
+                  <div className="mb-2 flex items-center justify-between gap-2">
+                    <label className="flex items-center gap-1.5 text-[12px] font-medium text-[var(--text-secondary)]">
+                      <Calendar className="h-3.5 w-3.5 text-[var(--accent)]" />
+                      Next Exam Date <span className="text-[var(--text-muted)]">(optional)</span>
+                    </label>
+                    <button
+                      type="button"
+                      onClick={() => setExamDate('')}
+                      className={`text-[11.5px] font-medium transition-colors ${
+                        examDate
+                          ? 'text-[var(--accent)] hover:underline'
+                          : 'text-[var(--text-muted)]'
+                      }`}
+                    >
+                      Not decided yet
+                    </button>
+                  </div>
                   <input
                     type="date"
+                    min={todayIso}
                     value={examDate}
                     onChange={(e) => setExamDate(e.target.value)}
                     className="w-full rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-3 py-2 text-[13px] text-[var(--text-primary)] outline-none focus:border-[var(--accent)]"
                   />
+                  {!examDate && (
+                    <p className="mt-1 text-[11px] text-[var(--text-muted)]">
+                      No problem — you can set your exam date anytime in Settings.
+                    </p>
+                  )}
                 </div>
               </div>
 
@@ -570,7 +612,16 @@ export default function OnboardingWizard() {
               Back
             </button>
           ) : (
-            <span className="font-mono text-[11.5px] text-[var(--text-muted)]">Step 1 of 3</span>
+            <div className="flex items-center gap-3">
+              <span className="font-mono text-[11.5px] text-[var(--text-muted)]">Step 1 of 3</span>
+              <button
+                type="button"
+                onClick={() => openAuthModal('login')}
+                className="text-[12px] font-medium text-[var(--accent)] hover:underline"
+              >
+                Sign in
+              </button>
+            </div>
           )}
 
           {step < 3 ? (

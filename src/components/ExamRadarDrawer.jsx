@@ -20,7 +20,7 @@ import {
   YAxis,
 } from 'recharts';
 import { useApp } from '../context/AppContext';
-import { getStudyPack } from '../data/pecStudyData';
+import { PEC_STUDY_DATA } from '../data/pecStudyData';
 
 export default function ExamRadarDrawer() {
   const {
@@ -42,8 +42,14 @@ export default function ExamRadarDrawer() {
   const accentHex = isDark ? '#D97757' : '#C2410C';
   const targetHex = isDark ? '#E5A93C' : '#B45309';
 
-  const pack = getStudyPack(activeStudyContext.subjectCode);
-  const cards = deckMode === 'topic' ? pack.topicFlashcards : pack.chapterFlashcards;
+  const subjectCode = activeStudyContext.subjectCode;
+  const hasStudyPack = Object.prototype.hasOwnProperty.call(PEC_STUDY_DATA, subjectCode);
+  const pack = hasStudyPack ? PEC_STUDY_DATA[subjectCode] : null;
+  const cards = pack
+    ? deckMode === 'topic'
+      ? pack.topicFlashcards
+      : pack.chapterFlashcards
+    : [];
   const safeCardIndex = cardIndex < cards.length ? cardIndex : 0;
   const activeCard = cards[safeCardIndex];
 
@@ -69,11 +75,13 @@ export default function ExamRadarDrawer() {
   }));
 
   function handlePrevCard() {
+    if (cards.length === 0) return;
     setFlipped(false);
     setCardIndex((prev) => (prev - 1 + cards.length) % cards.length);
   }
 
   function handleNextCard() {
+    if (cards.length === 0) return;
     setFlipped(false);
     setCardIndex((prev) => (prev + 1) % cards.length);
   }
@@ -113,74 +121,109 @@ export default function ExamRadarDrawer() {
       {/* Scrollable Body */}
       <div className="min-h-0 flex-1 overflow-y-auto px-4 py-3.5">
         {tab === 'pyqs' ? (
-          <div className="space-y-3">
-            {pack.pyqs.map((pyq) => {
-              const isOpen = expandedPyqId === pyq.id;
-              return (
-                <article
-                  key={pyq.id}
-                  className="rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-card)] p-3.5 transition-colors hover:border-[var(--border-strong)]"
-                >
-                  <div className="flex flex-wrap items-center justify-between gap-1.5">
-                    <span className="inline-flex items-center rounded-full border border-[var(--warning)]/30 bg-[var(--warning)]/10 px-2 py-0.5 text-[10px] font-medium text-[var(--warning)]">
-                      {pyq.frequencyBadge}
-                    </span>
-                    <span className="rounded border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-1.5 py-0.5 font-mono text-[10px] font-medium text-[var(--text-secondary)]">
-                      {pyq.examType} {pyq.year}
-                    </span>
-                  </div>
-
-                  <p className="mt-2.5 text-[12.5px] leading-relaxed text-[var(--text-primary)]">
-                    {pyq.question}
-                  </p>
-
-                  {isOpen && (
-                    <div className="mt-2.5 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-elevated)] p-2.5">
-                      <p className="mb-1.5 text-[10.5px] font-semibold uppercase tracking-wider text-[var(--success)]">
-                        Step-by-Step Marking Scheme
-                      </p>
-                      <ul className="space-y-1.5 text-[11.5px] leading-relaxed text-[var(--text-secondary)]">
-                        {pyq.markingScheme.map((step, i) => (
-                          <li key={i} className="flex items-start gap-1.5">
-                            <span className="mt-1.5 h-1 w-1 shrink-0 rounded-full bg-[var(--success)]" />
-                            <span>{step}</span>
-                          </li>
-                        ))}
-                      </ul>
+          hasStudyPack ? (
+            <div className="space-y-3">
+              {pack.pyqs.map((pyq) => {
+                const isOpen = expandedPyqId === pyq.id;
+                return (
+                  <article
+                    key={pyq.id}
+                    className="rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-card)] p-3.5 transition-colors hover:border-[var(--border-strong)]"
+                  >
+                    <div className="flex flex-wrap items-center justify-between gap-1.5">
+                      <span className="inline-flex items-center rounded-full border border-[var(--warning)]/30 bg-[var(--warning)]/10 px-2 py-0.5 text-[10px] font-medium text-[var(--warning)]">
+                        {pyq.frequencyBadge}
+                      </span>
+                      <span className="rounded border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-1.5 py-0.5 font-mono text-[10px] font-medium text-[var(--text-secondary)]">
+                        {pyq.examType} {pyq.year}
+                      </span>
                     </div>
-                  )}
 
-                  <div className="mt-3 flex items-center justify-between gap-2 border-t border-[var(--border-subtle)] pt-2.5">
-                    <button
-                      type="button"
-                      onClick={() => setExpandedPyqId(isOpen ? null : pyq.id)}
-                      className="inline-flex items-center gap-1 text-[11px] font-medium text-[var(--text-secondary)] transition-colors hover:text-[var(--text-primary)]"
-                    >
-                      {isOpen ? (
-                        <>
-                          Hide Scheme <ChevronUp className="h-3.5 w-3.5" />
-                        </>
-                      ) : (
-                        <>
-                          View Marking Scheme <ChevronDown className="h-3.5 w-3.5" />
-                        </>
-                      )}
-                    </button>
+                    <p className="mt-2.5 text-[12.5px] leading-relaxed text-[var(--text-primary)]">
+                      {pyq.question}
+                    </p>
 
-                    <button
-                      type="button"
-                      onClick={() => openStudyTopic(pack.code, pyq.shortTopic)}
-                      className="inline-flex items-center gap-1 rounded-lg border border-[var(--accent)]/30 bg-[var(--accent-soft)] px-2.5 py-1 text-[11px] font-medium text-[var(--accent)] transition-colors hover:bg-[var(--accent)] hover:text-white"
-                    >
-                      <BookOpen className="h-3 w-3" />
-                      Solve in AI Room
-                    </button>
-                  </div>
-                </article>
-              );
-            })}
-          </div>
-        ) : (
+                    {isOpen && (
+                      <div className="mt-2.5 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-elevated)] p-2.5">
+                        <p className="mb-1.5 text-[10.5px] font-semibold uppercase tracking-wider text-[var(--success)]">
+                          Step-by-Step Marking Scheme
+                        </p>
+                        <ul className="space-y-1.5 text-[11.5px] leading-relaxed text-[var(--text-secondary)]">
+                          {pyq.markingScheme.map((step, i) => (
+                            <li key={i} className="flex items-start gap-1.5">
+                              <span className="mt-1.5 h-1 w-1 shrink-0 rounded-full bg-[var(--success)]" />
+                              <span>{step}</span>
+                            </li>
+                          ))}
+                        </ul>
+                      </div>
+                    )}
+
+                    <div className="mt-3 flex items-center justify-between gap-2 border-t border-[var(--border-subtle)] pt-2.5">
+                      <button
+                        type="button"
+                        onClick={() => setExpandedPyqId(isOpen ? null : pyq.id)}
+                        className="inline-flex items-center gap-1 text-[11px] font-medium text-[var(--text-secondary)] transition-colors hover:text-[var(--text-primary)]"
+                      >
+                        {isOpen ? (
+                          <>
+                            Hide Scheme <ChevronUp className="h-3.5 w-3.5" />
+                          </>
+                        ) : (
+                          <>
+                            View Marking Scheme <ChevronDown className="h-3.5 w-3.5" />
+                          </>
+                        )}
+                      </button>
+
+                      <button
+                        type="button"
+                        onClick={() => openStudyTopic(pack.code, pyq.shortTopic)}
+                        className="inline-flex items-center gap-1 rounded-lg border border-[var(--accent)]/30 bg-[var(--accent-soft)] px-2.5 py-1 text-[11px] font-medium text-[var(--accent)] transition-colors hover:bg-[var(--accent)] hover:text-white"
+                      >
+                        <BookOpen className="h-3 w-3" />
+                        Solve in AI Room
+                      </button>
+                    </div>
+                  </article>
+                );
+              })}
+            </div>
+          ) : (
+            <div className="rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-card)] p-4 text-center">
+              <FileText className="mx-auto h-6 w-6 text-[var(--text-muted)]" />
+              <p className="mt-2.5 font-serif text-[15px] font-medium text-[var(--text-primary)]">
+                No pre-loaded PYQs for <span className="font-mono">{subjectCode}</span> yet
+              </p>
+              <p className="mt-1 text-[12px] leading-relaxed text-[var(--text-secondary)]">
+                Ask Gemini in the AI Study Room for practice questions, or upload your PYQ PDFs in Sources &amp; Files.
+              </p>
+              <div className="mt-3.5 flex flex-col gap-2">
+                <button
+                  type="button"
+                  onClick={() =>
+                    openStudyTopic(
+                      subjectCode,
+                      `Important exam PYQs for ${subjectCode}`,
+                      { autoSend: true }
+                    )
+                  }
+                  className="inline-flex w-full items-center justify-center gap-1.5 rounded-lg bg-[var(--accent)] px-3 py-2 text-[12px] font-medium text-white transition-colors hover:bg-[var(--accent-hover)]"
+                >
+                  <BookOpen className="h-3.5 w-3.5" />
+                  Generate PYQs in AI Room
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setActiveView('sources')}
+                  className="inline-flex w-full items-center justify-center gap-1 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-3 py-1.5 text-[11.5px] font-medium text-[var(--text-primary)] transition-colors hover:border-[var(--border-strong)]"
+                >
+                  Upload PDFs in Sources &amp; Files
+                </button>
+              </div>
+            </div>
+          )
+        ) : hasStudyPack ? (
           <div className="space-y-3">
             {/* Deck Size Toggle */}
             <div className="flex items-center justify-between gap-2">
@@ -271,6 +314,33 @@ export default function ExamRadarDrawer() {
               >
                 Next
                 <ChevronRight className="h-3.5 w-3.5" />
+              </button>
+            </div>
+          </div>
+        ) : (
+          <div className="rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-card)] p-4 text-center">
+            <Layers className="mx-auto h-6 w-6 text-[var(--text-muted)]" />
+            <p className="mt-2.5 font-serif text-[15px] font-medium text-[var(--text-primary)]">
+              No pre-loaded flashcards for <span className="font-mono">{subjectCode}</span> yet
+            </p>
+            <p className="mt-1 text-[12px] leading-relaxed text-[var(--text-secondary)]">
+              Generate live flashcards inside the AI Study Room or upload your notes in Sources &amp; Files.
+            </p>
+            <div className="mt-3.5 flex flex-col gap-2">
+              <button
+                type="button"
+                onClick={() => openStudyTopic(subjectCode, activeStudyContext.topic || '')}
+                className="inline-flex w-full items-center justify-center gap-1.5 rounded-lg bg-[var(--accent)] px-3 py-2 text-[12px] font-medium text-white transition-colors hover:bg-[var(--accent-hover)]"
+              >
+                <BookOpen className="h-3.5 w-3.5" />
+                Open AI Study Room
+              </button>
+              <button
+                type="button"
+                onClick={() => setActiveView('sources')}
+                className="inline-flex w-full items-center justify-center gap-1 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-3 py-1.5 text-[11.5px] font-medium text-[var(--text-primary)] transition-colors hover:border-[var(--border-strong)]"
+              >
+                Upload PDFs in Sources &amp; Files
               </button>
             </div>
           </div>

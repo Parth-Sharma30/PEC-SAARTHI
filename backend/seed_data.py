@@ -19,6 +19,27 @@ PEC_CORPUS_FILES: list[tuple[str, str, str]] = [
     ("pec-corpus-ma2301", "MA-101", "MA-2301_Maths_Master.txt"),
 ]
 
+PEC_SYLLABUS_BUNDLE_FILES: list[str] = [
+    "PEC_Year1_Sem2_Syllabus.txt",
+    "PEC_Year2_CSE_Syllabus.txt",
+    "PEC_Year3_CSE_Syllabus.txt",
+    "PEC_Year4_CSE_Syllabus.txt",
+]
+
+
+def _extract_subject_code_from_header(header_line: str) -> str | None:
+    """Map an `=== CODE ... ===` syllabus section header to a clean hyphenated PEC subject code."""
+    inner = header_line.strip().strip("=").strip()
+    upper = inner.upper()
+    if upper.startswith("PEC CHANDIGARH OFFICIAL SYLLABUS"):
+        return None
+    if upper.startswith("SEM 7 & SEM 8 OFFICIAL ELECTIVES"):
+        return "AIE-1015"
+    match = re.match(r"^([A-Z]{2,4})\s*[- ]\s*(\d{4})\b", upper)
+    if match:
+        return f"{match.group(1)}-{match.group(2)}"
+    return None
+
 
 def _split_corpus_sections(raw_text: str) -> list[dict[str, Any]]:
     """Split a master corpus text file by `=== ... ===` section headers into numbered pages."""
@@ -58,7 +79,7 @@ def _split_corpus_sections(raw_text: str) -> list[dict[str, Any]]:
 
 
 def _load_pec_corpus_documents() -> list[dict[str, Any]]:
-    """Load real PEC Chandigarh master syllabus & PYQ corpus files from backend/pec_corpus/."""
+    """Load real PEC Chandigarh Sem-1 master corpus files and multi-year syllabus bundles."""
     loaded: list[dict[str, Any]] = []
     for doc_id, subject_code, filename in PEC_CORPUS_FILES:
         file_path = CORPUS_DIR / filename
@@ -78,6 +99,41 @@ def _load_pec_corpus_documents() -> list[dict[str, Any]]:
                 "pages": pages,
             }
         )
+
+    for bundle_name in PEC_SYLLABUS_BUNDLE_FILES:
+        file_path = CORPUS_DIR / bundle_name
+        if not file_path.is_file():
+            continue
+        raw_text = file_path.read_text(encoding="utf-8", errors="replace").replace("\r\n", "\n")
+        parts = re.split(r"(?m)^(?==== .+? ===\s*$)", raw_text)
+        banner_line = ""
+        page_counter = 0
+
+        for part in parts:
+            cleaned = part.strip()
+            if not cleaned or not cleaned.startswith("==="):
+                continue
+            header_line = cleaned.splitlines()[0].strip()
+            if header_line.upper().startswith("=== PEC CHANDIGARH OFFICIAL SYLLABUS"):
+                banner_line = header_line.strip("=").strip()
+                continue
+            subject_code = _extract_subject_code_from_header(header_line)
+            if not subject_code:
+                continue
+            page_counter += 1
+            text_body = f"{banner_line}\n\n{cleaned}" if banner_line else cleaned
+            raw_bytes = text_body.encode("utf-8")
+            slug = re.sub(r"[^a-z0-9]+", "", subject_code.lower())
+            loaded.append(
+                {
+                    "id": f"pec-syllabus-{slug}",
+                    "subject_code": subject_code,
+                    "filename": bundle_name,
+                    "file_size": format_file_size(len(raw_bytes)),
+                    "pages": [{"page": page_counter, "text": text_body}],
+                }
+            )
+
     return loaded
 
 PEC_OFFICIAL_DOCUMENTS: list[dict[str, Any]] = [

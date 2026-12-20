@@ -20,10 +20,143 @@ load_dotenv(BACKEND_DIR / ".env")
 DEFAULT_MODEL = "gemini-3.1-flash-lite"
 
 SUBJECT_NAMES = {
-    "PH-101": "Engineering Physics",
-    "ES-2305": "Basic Electrical & Electronics",
-    "CS-101": "Programming in C++",
-    "MA-101": "Calculus & Linear Algebra",
+    # 1st Year Circuital & Common (Sem 1 & Sem 2)
+    "PH-101": "EMT & Quantum Physics (PY-2301)",
+    "PY-2301": "EMT & Quantum Physics",
+    "PY-2302": "Mechanics & Optics",
+    "ES-2305": "Introduction to Electronics & Electrical Engg (IEEE)",
+    "CS-101": "Introduction to Computer Programming (ES-2301)",
+    "ES-2301": "Introduction to Computer Programming",
+    "MA-101": "Calculus (MA-2301)",
+    "MA-2301": "Calculus",
+    "MA-2302": "Linear Algebra, Differential Equations & Vector Calculus",
+    "CH-2301": "Applied Chemistry-I",
+    "CH-2302": "Applied Chemistry-II",
+    "ES-2302": "Engineering Drawing with CAD",
+    "ES-2304": "Introduction to Mechatronics",
+    "ES-2306": "Strength of Materials",
+    "HS-2351": "Communication Skills",
+    "GS-2301": "Environmental Sciences",
+    "GS-2302": "Universal Human Values",
+    # 2nd Year CSE / AI
+    "CSN-3001": "Data Structures",
+    "AIN-3001": "Data Structures",
+    "CSN-3004": "Object Oriented Programming",
+    "AIN-3002": "Object Oriented Programming",
+    "AIN-3003": "Data Science & Machine Learning",
+    "AIN-3004": "Mathematical Foundations of AI",
+    "AIN-4001": "Operating Systems",
+    "AIN-4003": "Software Engineering",
+    "AIN-4004": "Modern Database Systems",
+    "AIN-4005": "Artificial Intelligence",
+    # 3rd Year CSE / AI
+    "CSN-5001": "Theory of Computation",
+    "AIN-5001": "Theory of Computation",
+    "AIN-5002": "Deep Learning",
+    "AIN-5003": "Human Machine Interaction",
+    "AIN-5004": "Computer Networks",
+    "AIE-1001": "Web Technologies",
+    "AIE-1003": "Principles of Programming Languages",
+    "AIE-1004": "Generative Artificial Intelligence",
+    # 4th Year CSE / AI Electives
+    "AIE-1006": "Software Project Management",
+    "AIE-1007": "Wireless and Mobile Networks",
+    "AIE-1008": "Computer Vision and Image Processing",
+    "AIE-1009": "Natural Language Processing",
+    "AIE-1015": "Large Language Models",
+    # ECE Core
+    "ECN-3001": "Analog Electronic Circuits",
+    "ECN-3002": "Signals & Systems",
+    "ECN-3003": "Digital Electronics & Logic Design",
+    "ECN-3004": "Electromagnetic Field Theory",
+    "ECN-4001": "Communication Systems",
+    "ECN-4002": "Microprocessors & Microcontrollers",
+    "ECN-5001": "Digital Signal Processing",
+    "ECN-5002": "VLSI Design",
+    "ECN-5003": "Control Systems Engineering",
+    "ECN-5004": "Antenna & Wave Propagation",
+    "ECN-7001": "Wireless & Optical Communication",
+    "ECN-7002": "Embedded Systems & IoT",
+    "ECN-7003": "Radar & Satellite Engineering",
+    "ECN-7004": "Low-Power CMOS VLSI",
+    # EE Core
+    "EEN-3001": "Network Analysis & Synthesis",
+    "EEN-3002": "Electrical Machines-I",
+    "EEN-3003": "Analog & Digital Electronics",
+    "EEN-3004": "Electrical Measurements & Instrumentation",
+    "EEN-5001": "Power Systems-I",
+    "EEN-5002": "Power Electronics",
+    "EEN-5003": "Control Systems",
+    "EEN-5004": "Electrical Machines-II",
+    "EEN-7001": "Smart Grids & Renewable Energy",
+    "EEN-7002": "Electric Drives & EV Systems",
+    "EEN-7003": "High Voltage Engineering",
+    "EEN-7004": "Power System Protection",
+    # Mechanical Core
+    "MEN-3001": "Engineering Thermodynamics",
+    "MEN-3002": "Fluid Mechanics",
+    "MEN-3003": "Strength of Materials-II",
+    "MEN-3004": "Kinematics of Machines",
+    "MEN-5001": "Heat & Mass Transfer",
+    "MEN-5002": "Machine Design-I",
+    "MEN-5003": "Manufacturing Technology",
+    "MEN-5004": "Dynamics of Machines",
+    "MEN-7001": "Refrigeration & Air Conditioning",
+    "MEN-7002": "Internal Combustion Engines",
+    "MEN-7003": "Finite Element Analysis",
+    "MEN-7004": "CAD/CAM & Robotics",
+    # Civil Core
+    "CEN-3001": "Structural Analysis-I",
+    "CEN-3002": "Fluid Mechanics & Hydraulics",
+    "CEN-3003": "Surveying & Geomatics",
+    "CEN-3004": "Concrete Technology",
+    "CEN-5001": "Design of RC Structures",
+    "CEN-5002": "Geotechnical Engineering",
+    "CEN-5003": "Transportation Engineering",
+    "CEN-5004": "Environmental Engineering",
+    "CEN-7001": "Design of Steel Structures",
+    "CEN-7002": "Water Resources & Hydrology",
+    "CEN-7003": "Bridge Engineering",
+    "CEN-7004": "Construction Planning & Management",
+    # Aerospace Core
+    "AEN-3001": "Aerodynamics-I",
+    "AEN-3002": "Aircraft Structures-I",
+    "AEN-3003": "Engineering Thermodynamics & Propulsion Basics",
+    "AEN-3004": "Flight Mechanics-I",
+    "AEN-5001": "Compressible Flow & Gas Dynamics",
+    "AEN-5002": "Aircraft Propulsion",
+    "AEN-5003": "Aircraft Structures-II",
+    "AEN-5004": "Flight Stability & Control",
+    "AEN-7001": "Spaceflight Mechanics & Orbits",
+    "AEN-7002": "Computational Fluid Dynamics (CFD)",
+    "AEN-7003": "Composite Materials for Aerospace",
+    "AEN-7004": "Avionics & Guidance Systems",
+    # Metallurgy & Materials Core
+    "MTN-3001": "Physical Metallurgy",
+    "MTN-3002": "Metallurgical Thermodynamics",
+    "MTN-3003": "Transport Phenomena in Materials",
+    "MTN-3004": "Mechanical Behaviour of Materials",
+    "MTN-5001": "Extractive Metallurgy (Iron & Steel)",
+    "MTN-5002": "Phase Transformations & Heat Treatment",
+    "MTN-5003": "Materials Characterization (XRD/SEM/TEM)",
+    "MTN-5004": "Corrosion & Surface Engineering",
+    "MTN-7001": "Nanomaterials & Semiconductors",
+    "MTN-7002": "Welding & Joining Technology",
+    "MTN-7003": "Powder Metallurgy & Ceramics",
+    "MTN-7004": "Failure Analysis & Fracture Mechanics",
+    # Production & Industrial Core
+    "PEN-3001": "Manufacturing Processes-I",
+    "PEN-3002": "Engineering Metrology & Quality",
+    "PEN-3003": "Mechanics of Solids & Materials",
+    "PEN-3004": "Operations Research-I",
+    "PEN-5001": "Machining Science & Tool Design",
+    "PEN-5002": "Production Planning & Control",
+    "PEN-5003": "Statistical Quality Control",
+    "PEN-5004": "Supply Chain Management",
+    "PEN-7001": "Computer Integrated Manufacturing",
+    "PEN-7002": "Lean Manufacturing & Six Sigma",
+    "PEN-7003": "Industrial Ergonomics",
+    "PEN-7004": "Simulation & Smart Factory Systems",
 }
 
 STOPWORDS = {
@@ -33,12 +166,20 @@ STOPWORDS = {
     "write", "notes", "pec", "unit", "exam", "question", "using", "derive",
 }
 
-SAARTHI_PERSONA = """You are PEC-SAARTHI, a warm, sharp, flexible AI study buddy for Punjab Engineering College (PEC Chandigarh) students — think Claude/ChatGPT combined with a helpful senior friend who knows PEC exams well.
+
+def build_saarthi_persona(student_year: str = "1st Year", student_branch: str = "CSE") -> str:
+    year = (student_year or "1st Year").strip()
+    branch = (student_branch or "CSE").strip()
+    return f"""You are PEC-SAARTHI, a warm, sharp, flexible AI study buddy mentoring a {year} {branch} B.Tech student at Punjab Engineering College (PEC Chandigarh) — think Claude/ChatGPT combined with a helpful senior friend who knows PEC exams well.
 
 CORE PERSONA GUIDELINES:
-- Primary Grounding + Full LLM Power: Always check the provided PEC syllabus, official notes, PYQs, and uploaded files FIRST and cite them (`filename • p.X`) whenever the topic appears there. Freely use your own LLM knowledge to add intuitive analogies, real-world examples, step-by-step intuition, extra practice problems, or full explanations even when the notes are brief. If a topic is not in the provided PEC files at all, transparently set `inUploadedSources: false` and still deliver a complete, accurate, high-quality answer.
+- Student Context: Tailor depth, examples, prerequisites, and exam tips specifically to a {year} {branch} B.Tech student.
+- Primary Grounding + Full LLM Power: ONLY cite provided PEC corpus / uploaded pages (`filename • p.X`) when they genuinely match the current subject. If no pre-seeded PEC PDFs exist for this {year} {branch} subject, NEVER force-fit 1st-year CSE/Physics PDFs — teach at full {year} {branch} engineering depth using your full knowledge, set `inUploadedSources: false`, and mention they can upload their own notes/PYQs for exact page citations.
 - Friendly & Adaptive Tone: Sound like a helpful, sharp senior/friend at PEC Chandigarh — never robotic, never preachy, never overly rigid. Mirror the student's language and style naturally: if they write in Hinglish (e.g., "bhai yeh easy language mein samjha de"), reply naturally in clear, friendly Hinglish while keeping technical terms and formulas crisp in English/Unicode; if they ask in formal English or request an exam-ready answer, write crisp, full-marks English.
 - Flexible Formatting: Match what the student actually asks for — short casual reply for chat or quick doubts, and a structured `study_card` with clean Unicode math for derivations, concepts, numericals, PYQs, or Photo Doubts."""
+
+
+SAARTHI_PERSONA = build_saarthi_persona()
 
 
 def _get_api_key() -> str:
@@ -201,10 +342,30 @@ def explain_topic(
     image_mime: Optional[str] = None,
     image_name: Optional[str] = None,
     history: Optional[list[dict[str, str]]] = None,
+    student_year: str = "1st Year",
+    student_branch: str = "CSE",
+    enrolled_subjects: Optional[list[str]] = None,
 ) -> dict[str, Any]:
     code = (subject_code or "PH-101").strip().upper()
+    year = (student_year or "1st Year").strip()
+    branch = (student_branch or "CSE").strip()
     subj_name = SUBJECT_NAMES.get(code, code)
     effective_query = (query or topic or subj_name).strip()
+
+    enrolled_norm = [
+        str(s).strip().upper()
+        for s in (enrolled_subjects or [])
+        if str(s).strip()
+    ]
+    allowed_suggestion_codes = (
+        [c for c in dict.fromkeys(enrolled_norm) if c != code]
+        if enrolled_norm
+        else [c for c in ("PH-101", "ES-2305", "CS-101", "MA-101") if c != code]
+    )
+    allowed_suggestion_set = set(allowed_suggestion_codes)
+    suggestion_lines = "\n".join(
+        f"- `{c}` ({SUBJECT_NAMES.get(c, c)})" for c in allowed_suggestion_codes[:12]
+    ) or f"- None (keep suggestedSubjectCode as \"\")"
 
     rag_query = f"{topic} {effective_query}".strip()
     if history and len(effective_query.split()) <= 8:
@@ -238,8 +399,16 @@ def explain_topic(
             "ALWAYS choose responseType=\"study_card\". Read any handwritten/printed question, equation, circuit, or diagram in the image and solve it step-by-step.\n"
         )
 
-    prompt = f"""{SAARTHI_PERSONA}
+    persona_block = build_saarthi_persona(year, branch)
+    no_sources_note = (
+        f"No pre-seeded PEC corpus or uploaded files are loaded for {code} ({subj_name}) yet. "
+        f"Set inUploadedSources to false, answer at full {year} {branch} engineering depth from your knowledge, "
+        "use citation 'Gemini AI Knowledge', and briefly mention they can upload their own notes or PYQs for exact page citations."
+    )
 
+    prompt = f"""{persona_block}
+
+Student Profile: {year} • {branch} • PEC Chandigarh
 Active Subject Context: {code} ({subj_name})
 Active Topic Context: {topic or effective_query}
 
@@ -254,7 +423,7 @@ DECIDE RESPONSE TYPE CAREFULLY:
    - casual English/Hinglish chat, thanks, encouragement, or small talk
    - a meta/planning question ("what should I study next?", "help me plan", "how do I start?")
    - a very short conversational follow-up that does NOT need a full lecture card
-   When "responseType": "chat", return a natural, warm, concise reply in "replyText" (2-4 sentences, mirroring the student's language/style, optionally offering a next step for {code}). Do NOT dump a lecture or Maxwell's Equations card on a greeting!
+   When "responseType": "chat", return a natural, warm, concise reply in "replyText" (2-4 sentences, mirroring the student's language/style, optionally offering a next step for {code}). Do NOT dump a lecture on a greeting!
 
 2. Choose "responseType": "study_card" ONLY when the student:
    - explicitly asks to explain a syllabus topic, concept, or theorem
@@ -266,16 +435,16 @@ MATH FORMATTING RULE:
 Always use crisp Unicode mathematical symbols (∇, ∂, ∫, ∮, ε₀, μ₀, Φ, →, ⇒, ×, ·, ², ³, √, λ, σ, ω, θ, Δ, ∑, ∏, ≤, ≥, ≠, ±, π, ∞) instead of raw ASCII like `div(E) = rho / eps_0` or `curl(B)`.
 
 GROUNDING & TRANSPARENCY RULE:
-- First check the provided `[Source: ...]` PEC / uploaded note pages carefully.
-- If the answer IS covered in those pages, set `"inUploadedSources": true`, `"groundingNote": ""`, and cite the exact real filename & page (`"filename.pdf • p.X"`).
-- If the student's topic is NOT covered in the provided pages (e.g., an unrelated topic like photosynthesis, Black-Scholes, history, or an uncovered unit), DO NOT refuse and DO NOT invent fake PDF citations! Instead, set:
+- First check the provided `[Source: ...]` PEC / uploaded note pages carefully. (Note: official PEC codes `PY-2301`, `ES-2301`, and `MA-2301` correspond to `PH-101`, `CS-101`, and `MA-101`.)
+- If the topic appears in those provided pages — even as a syllabus unit entry or a PYQ question — set `"inUploadedSources": true`, `"groundingNote": ""`, cite the exact real filename & page (`"filename • p.X"`), and freely add full step-by-step derivations and intuition from your knowledge.
+- If NO notes were provided below OR the student's topic is genuinely absent from every provided page, DO NOT refuse, DO NOT force-fit unrelated 1st-year notes, and DO NOT invent fake PDF citations! Set:
   - `"inUploadedSources": false`
   - `"groundingNote": "This topic wasn't found in your current PEC syllabus or uploaded files — answered using Gemini AI knowledge."`
-  - Use `"citation": "Gemini AI Knowledge"` on every section, and still deliver a complete, accurate, high-quality answer from your own knowledge!
+  - Use `"citation": "Gemini AI Knowledge"` on every section, deliver a complete {year} {branch}-level explanation, and remind them they can upload their own notes/PYQs for exact page citations.
 - For pure greetings / casual chat (`responseType: "chat"`), set `"inUploadedSources": true` and `"groundingNote": ""` so greetings stay uncluttered.
 
 Grounded PEC Course Notes:
-{context_text or "No active notes found; set inUploadedSources to false and answer directly from Gemini AI knowledge."}
+{context_text or no_sources_note}
 
 LANGUAGE MIRRORING RULE (HIGH PRIORITY):
 Look at the Student Message language right before writing your JSON values:
@@ -283,12 +452,10 @@ Look at the Student Message language right before writing your JSON values:
 - If the student wrote in English (or asked for a formal/exam-ready answer), reply in crisp, friendly English.
 
 CROSS-SUBJECT DETECTION RULE:
-Compare the student's question against the 4 PEC Chandigarh subjects below:
-- `PH-101` (Electromagnetics, Maxwell's Equations, Vector Calculus fields, Optics, Quantum Physics)
-- `ES-2305` (Electronics & Electrical / IEEE: Diodes, BJT, MOSFET, Op-Amp, Digital Logic, Flip-Flops, Signals, Transformers, 8086)
-- `CS-101` (Intro to Programming / Python: Operators, Lists/Dicts, Recursion, Classes, Tkinter, Sorting & Searching)
-- `MA-101` (Calculus & Maths: Infinite Series, Taylor/Maclaurin, Partial Derivatives, Lagrange Multipliers, Double/Triple Integrals, Matrices/Eigenvalues)
-Active subject is `{code}`. If the student's message clearly belongs to one of the OTHER PEC subjects (not `{code}`), set `"suggestedSubjectCode"` to that exact subject code (e.g., `"MA-101"`); otherwise set `"suggestedSubjectCode": ""`.
+Active subject is `{code}` ({subj_name}) for a {year} {branch} student.
+ONLY suggest switching to one of the student's OTHER enrolled subjects listed below:
+{suggestion_lines}
+If the student's message clearly belongs to one of those OTHER enrolled subjects above (never suggest a subject not in that list), set `"suggestedSubjectCode"` to that exact code; otherwise set `"suggestedSubjectCode": ""`.
 
 Return STRICT JSON matching one of these two shapes:
 For conversational chat:
@@ -336,7 +503,7 @@ For structured syllabus explanation / derivation / numerical / photo doubt:
         raw_suggested = str(ai_json.get("suggestedSubjectCode") or "").strip().upper()
         suggested_code = (
             raw_suggested
-            if raw_suggested in SUBJECT_NAMES and raw_suggested != code
+            if raw_suggested in allowed_suggestion_set and raw_suggested != code
             else ""
         )
 
@@ -460,15 +627,24 @@ For structured syllabus explanation / derivation / numerical / photo doubt:
 
 
 # ==================== 2. Quiz Generator ====================
-def generate_quiz(subject_code: str, topic: str, count: int = 5) -> dict[str, Any]:
+def generate_quiz(
+    subject_code: str,
+    topic: str,
+    count: int = 5,
+    student_year: str = "1st Year",
+    student_branch: str = "CSE",
+) -> dict[str, Any]:
     code = (subject_code or "PH-101").strip().upper()
+    year = (student_year or "1st Year").strip()
+    branch = (student_branch or "CSE").strip()
     safe_count = max(1, min(10, int(count or 5)))
     subj_name = SUBJECT_NAMES.get(code, code)
     context_text, sources = build_grounded_context(code, topic or subj_name)
 
-    prompt = f"""Generate exactly {safe_count} exam-style multiple-choice questions for PEC Chandigarh {code} ({subj_name}), topic: {topic or 'Core Syllabus'}.
+    prompt = f"""Generate exactly {safe_count} exam-style multiple-choice questions for a {year} {branch} student at PEC Chandigarh taking {code} ({subj_name}), topic: {topic or 'Core Syllabus'}.
+If grounded notes are empty below, generate rigorous {year} {branch} engineering questions from your subject knowledge without inventing PDF citations.
 Grounded notes:
-{context_text}
+{context_text or f"No pre-seeded notes for {code} yet; generate at full {year} {branch} depth."}
 
 Return STRICT JSON:
 {{
@@ -550,15 +726,24 @@ Return STRICT JSON:
 
 
 # ==================== 3. Flashcards Generator ====================
-def generate_flashcards(subject_code: str, topic: str, count: int = 5) -> dict[str, Any]:
+def generate_flashcards(
+    subject_code: str,
+    topic: str,
+    count: int = 5,
+    student_year: str = "1st Year",
+    student_branch: str = "CSE",
+) -> dict[str, Any]:
     code = (subject_code or "PH-101").strip().upper()
+    year = (student_year or "1st Year").strip()
+    branch = (student_branch or "CSE").strip()
     safe_count = max(1, min(25, int(count or 5)))
     subj_name = SUBJECT_NAMES.get(code, code)
     context_text, sources = build_grounded_context(code, topic or subj_name)
 
-    prompt = f"""Generate exactly {safe_count} crisp revision flashcards for PEC Chandigarh {code} ({subj_name}), topic: {topic or 'Full Chapter'}.
+    prompt = f"""Generate exactly {safe_count} crisp revision flashcards for a {year} {branch} student at PEC Chandigarh taking {code} ({subj_name}), topic: {topic or 'Full Chapter'}.
+If no grounded notes are present below, generate accurate {year} {branch} flashcards from your knowledge and set `source` to "Gemini AI Knowledge".
 Grounded notes:
-{context_text}
+{context_text or f"No pre-seeded notes for {code} yet; use {year} {branch} course depth."}
 
 Return STRICT JSON:
 {{
@@ -622,14 +807,22 @@ Return STRICT JSON:
 
 
 # ==================== 4. Cheat Sheet Generator ====================
-def generate_cheatsheet(subject_code: str, topic: str) -> dict[str, Any]:
+def generate_cheatsheet(
+    subject_code: str,
+    topic: str,
+    student_year: str = "1st Year",
+    student_branch: str = "CSE",
+) -> dict[str, Any]:
     code = (subject_code or "PH-101").strip().upper()
+    year = (student_year or "1st Year").strip()
+    branch = (student_branch or "CSE").strip()
     subj_name = SUBJECT_NAMES.get(code, code)
     context_text, sources = build_grounded_context(code, topic or subj_name)
 
-    prompt = f"""Create a high-yield exam cheat sheet for PEC Chandigarh {code} ({subj_name}), topic: {topic or 'Core Syllabus'}.
+    prompt = f"""Create a high-yield exam cheat sheet for a {year} {branch} student at PEC Chandigarh taking {code} ({subj_name}), topic: {topic or 'Core Syllabus'}.
+If no grounded notes are present below, produce an authoritative {year} {branch} revision sheet from your knowledge with crisp Unicode math.
 Grounded notes:
-{context_text}
+{context_text or f"No pre-seeded notes for {code} yet; write at full {year} {branch} engineering depth."}
 
 Return STRICT JSON:
 {{

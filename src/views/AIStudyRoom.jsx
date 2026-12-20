@@ -28,7 +28,11 @@ import {
 } from 'lucide-react';
 import { useApp } from '../context/AppContext';
 import SaarthiLogo from '../components/SaarthiLogo';
-import { getStudyPack, generateExplanationForQuery } from '../data/pecStudyData';
+import {
+  PEC_STUDY_DATA,
+  getStudyPack,
+  generateExplanationForQuery,
+} from '../data/pecStudyData';
 import {
   aiExplain,
   aiQuiz,
@@ -1366,6 +1370,7 @@ function markHandledRequestId(reqId) {
 /* ==================== Main AIStudyRoom View ==================== */
 export default function AIStudyRoom() {
   const {
+    profile,
     subjects,
     personalFiles,
     activeStudyContext,
@@ -1377,6 +1382,8 @@ export default function AIStudyRoom() {
   } = useApp();
 
   const activeSubjectCode = (activeStudyContext.subjectCode || 'PH-101').trim().toUpperCase();
+  const activeSubjectObj = subjects.find((s) => s.code.toUpperCase() === activeSubjectCode);
+  const enrolledSubjectCodes = subjects.map((s) => s.code);
   const [prompt, setPrompt] = useState('');
   const [sourcesOpen, setSourcesOpen] = useState(false);
   const [attachMenuOpen, setAttachMenuOpen] = useState(false);
@@ -1408,7 +1415,13 @@ export default function AIStudyRoom() {
   const activeBackendOfficialDocs = Array.isArray(backendDocs)
     ? backendDocs.filter((d) => d.sourceType === 'pec_official' && d.active)
     : [];
-  const starterPrompts = SUBJECT_STARTERS[activeSubjectCode] || SUBJECT_STARTERS['PH-101'];
+  const starterPrompts =
+    SUBJECT_STARTERS[activeSubjectCode] || [
+      `Key concepts & overview of ${activeSubjectObj?.name || activeSubjectCode}`,
+      `Most important exam questions in ${activeSubjectCode}`,
+      `Explain core formulas for ${activeSubjectObj?.name || activeSubjectCode}`,
+      `Give me a quick 5-minute revision summary`,
+    ];
   const sourcePillLabel = Array.isArray(backendDocs)
     ? `${activeBackendOfficialDocs.length} PEC Official + ${activeFiles.length} upload${activeFiles.length === 1 ? '' : 's'}`
     : `PEC Official Corpus + ${activeFiles.length} upload${activeFiles.length === 1 ? '' : 's'}`;
@@ -1487,8 +1500,12 @@ export default function AIStudyRoom() {
 
   function handleSubjectChange(e) {
     const nextCode = e.target.value;
-    const nextPack = getStudyPack(nextCode);
-    openStudyTopic(nextCode, nextPack.explanation.title, { autoSend: false });
+    const nextSubject = subjects.find((s) => s.code === nextCode);
+    const nextHasPack = Object.prototype.hasOwnProperty.call(PEC_STUDY_DATA, nextCode);
+    const nextTopic =
+      nextSubject?.name ||
+      (nextHasPack ? PEC_STUDY_DATA[nextCode].explanation.title : nextCode);
+    openStudyTopic(nextCode, nextTopic, { autoSend: false });
   }
 
   function handleClearChat() {
@@ -1693,6 +1710,9 @@ export default function AIStudyRoom() {
           query: trimmed,
           imageFile: photo?.file || null,
           history: recentHistory,
+          studentYear: profile.year || '1st Year',
+          studentBranch: profile.branch || 'CSE',
+          enrolledSubjects: enrolledSubjectCodes,
         });
 
         if (
@@ -1766,6 +1786,25 @@ export default function AIStudyRoom() {
           return;
         }
 
+        const hasCodePack = Object.prototype.hasOwnProperty.call(PEC_STUDY_DATA, code);
+        if (!hasCodePack) {
+          const offlineItem = {
+            id: `chat-${Date.now()}`,
+            kind: 'chat',
+            text: `Backend is offline — start the FastAPI server for live Gemini answers${
+              photo ? ' and photo doubt solving' : ''
+            } in ${code}, or upload your notes in Sources & Files.`,
+            mode: 'local',
+          };
+          setStream((prev) => {
+            const next = [...prev, offlineItem];
+            streamRef.current = next;
+            return next;
+          });
+          setThinking(false);
+          return;
+        }
+
         const baseExplanation = generateExplanationForQuery(code, trimmed, activeNames);
         const responseData = photo
           ? {
@@ -1801,7 +1840,7 @@ export default function AIStudyRoom() {
         setThinking(false);
       }
     },
-    [activeSubjectCode, activeFiles, isListening]
+    [activeSubjectCode, activeFiles, isListening, profile.year, profile.branch, subjects]
   );
 
   // Sync subject changes cleanly and auto-send live when launched with a fresh requestId
@@ -1847,11 +1886,15 @@ export default function AIStudyRoom() {
   async function handleSpawnQuiz() {
     if (thinking) return;
     setThinking(true);
+    const hasStudyPack = Object.prototype.hasOwnProperty.call(PEC_STUDY_DATA, activeSubjectCode);
+    const activeName = activeSubjectObj?.name || (hasStudyPack ? pack.name : activeSubjectCode);
     try {
       const res = await aiQuiz({
-        subjectCode: pack.code,
-        topic: activeStudyContext.topic || pack.explanation.title,
+        subjectCode: activeSubjectCode,
+        topic: activeStudyContext.topic || activeName,
         count: 5,
+        studentYear: profile.year || '1st Year',
+        studentBranch: profile.branch || 'CSE',
       });
       if (res && Array.isArray(res.questions) && res.questions.length > 0) {
         setStream((prev) => [
@@ -1859,7 +1902,7 @@ export default function AIStudyRoom() {
           {
             id: `q-${Date.now()}`,
             kind: 'quiz',
-            subjectCode: pack.code,
+            subjectCode: activeSubjectCode,
             quiz: res.questions,
             mode: res.mode === 'live' ? 'live' : 'local',
           },
@@ -1868,16 +1911,28 @@ export default function AIStudyRoom() {
       }
       throw new Error('Fallback');
     } catch {
-      setStream((prev) => [
-        ...prev,
-        {
-          id: `q-${Date.now()}`,
-          kind: 'quiz',
-          subjectCode: pack.code,
-          quiz: pack.quiz,
-          mode: 'local',
-        },
-      ]);
+      if (!hasStudyPack) {
+        setStream((prev) => [
+          ...prev,
+          {
+            id: `chat-${Date.now()}`,
+            kind: 'chat',
+            text: `Backend is offline — start the FastAPI server to generate a live ${activeSubjectCode} quiz, or upload PDFs in Sources & Files.`,
+            mode: 'local',
+          },
+        ]);
+      } else {
+        setStream((prev) => [
+          ...prev,
+          {
+            id: `q-${Date.now()}`,
+            kind: 'quiz',
+            subjectCode: activeSubjectCode,
+            quiz: pack.quiz,
+            mode: 'local',
+          },
+        ]);
+      }
     } finally {
       setThinking(false);
     }
@@ -1886,36 +1941,77 @@ export default function AIStudyRoom() {
   async function handleSpawnFlashcards() {
     if (thinking) return;
     setThinking(true);
+    const hasStudyPack = Object.prototype.hasOwnProperty.call(PEC_STUDY_DATA, activeSubjectCode);
+    const activeName = activeSubjectObj?.name || (hasStudyPack ? pack.name : activeSubjectCode);
     try {
-      const topic = activeStudyContext.topic || pack.explanation.title;
+      const topic = activeStudyContext.topic || activeName;
       const [topicRes, chapterRes] = await Promise.all([
-        aiFlashcards({ subjectCode: pack.code, topic, count: 5 }),
-        aiFlashcards({ subjectCode: pack.code, topic: `${pack.name} full chapter`, count: 20 }),
+        aiFlashcards({
+          subjectCode: activeSubjectCode,
+          topic,
+          count: 5,
+          studentYear: profile.year || '1st Year',
+          studentBranch: profile.branch || 'CSE',
+        }),
+        aiFlashcards({
+          subjectCode: activeSubjectCode,
+          topic: `${activeName} full chapter`,
+          count: 20,
+          studentYear: profile.year || '1st Year',
+          studentBranch: profile.branch || 'CSE',
+        }),
       ]);
       const isLive = topicRes?.mode === 'live' || chapterRes?.mode === 'live';
+      const hasTopicCards = Array.isArray(topicRes?.cards) && topicRes.cards.length > 0;
+      const hasChapterCards = Array.isArray(chapterRes?.cards) && chapterRes.cards.length > 0;
+      if (!hasStudyPack && !hasTopicCards && !hasChapterCards) {
+        throw new Error('No flashcards returned');
+      }
+      const resolvedTopicCards = hasTopicCards
+        ? topicRes.cards
+        : hasStudyPack
+          ? pack.topicFlashcards
+          : chapterRes.cards;
+      const resolvedChapterCards = hasChapterCards
+        ? chapterRes.cards
+        : hasStudyPack
+          ? pack.chapterFlashcards
+          : topicRes.cards;
       setStream((prev) => [
         ...prev,
         {
           id: `f-${Date.now()}`,
           kind: 'flashcards',
-          subjectCode: pack.code,
-          topicCards: topicRes?.cards?.length ? topicRes.cards : pack.topicFlashcards,
-          chapterCards: chapterRes?.cards?.length ? chapterRes.cards : pack.chapterFlashcards,
+          subjectCode: activeSubjectCode,
+          topicCards: resolvedTopicCards,
+          chapterCards: resolvedChapterCards,
           mode: isLive ? 'live' : 'local',
         },
       ]);
     } catch {
-      setStream((prev) => [
-        ...prev,
-        {
-          id: `f-${Date.now()}`,
-          kind: 'flashcards',
-          subjectCode: pack.code,
-          topicCards: pack.topicFlashcards,
-          chapterCards: pack.chapterFlashcards,
-          mode: 'local',
-        },
-      ]);
+      if (!hasStudyPack) {
+        setStream((prev) => [
+          ...prev,
+          {
+            id: `chat-${Date.now()}`,
+            kind: 'chat',
+            text: `Backend is offline — start the FastAPI server to generate live ${activeSubjectCode} flashcards, or upload PDFs in Sources & Files.`,
+            mode: 'local',
+          },
+        ]);
+      } else {
+        setStream((prev) => [
+          ...prev,
+          {
+            id: `f-${Date.now()}`,
+            kind: 'flashcards',
+            subjectCode: activeSubjectCode,
+            topicCards: pack.topicFlashcards,
+            chapterCards: pack.chapterFlashcards,
+            mode: 'local',
+          },
+        ]);
+      }
     } finally {
       setThinking(false);
     }
@@ -1924,10 +2020,14 @@ export default function AIStudyRoom() {
   async function handleSpawnCheatSheet() {
     if (thinking) return;
     setThinking(true);
+    const hasStudyPack = Object.prototype.hasOwnProperty.call(PEC_STUDY_DATA, activeSubjectCode);
+    const activeName = activeSubjectObj?.name || (hasStudyPack ? pack.name : activeSubjectCode);
     try {
       const res = await aiCheatSheet({
-        subjectCode: pack.code,
-        topic: activeStudyContext.topic || pack.explanation.title,
+        subjectCode: activeSubjectCode,
+        topic: activeStudyContext.topic || activeName,
+        studentYear: profile.year || '1st Year',
+        studentBranch: profile.branch || 'CSE',
       });
       if (res && Array.isArray(res.formulas) && res.formulas.length > 0) {
         setStream((prev) => [
@@ -1943,15 +2043,27 @@ export default function AIStudyRoom() {
       }
       throw new Error('Fallback');
     } catch {
-      setStream((prev) => [
-        ...prev,
-        {
-          id: `c-${Date.now()}`,
-          kind: 'cheatsheet',
-          sheet: pack.cheatSheet,
-          mode: 'local',
-        },
-      ]);
+      if (!hasStudyPack) {
+        setStream((prev) => [
+          ...prev,
+          {
+            id: `chat-${Date.now()}`,
+            kind: 'chat',
+            text: `Backend is offline — start the FastAPI server to generate a live ${activeSubjectCode} cheat sheet, or upload PDFs in Sources & Files.`,
+            mode: 'local',
+          },
+        ]);
+      } else {
+        setStream((prev) => [
+          ...prev,
+          {
+            id: `c-${Date.now()}`,
+            kind: 'cheatsheet',
+            sheet: pack.cheatSheet,
+            mode: 'local',
+          },
+        ]);
+      }
     } finally {
       setThinking(false);
     }

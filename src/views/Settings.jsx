@@ -1,30 +1,31 @@
 import { useEffect, useRef, useState } from 'react';
-import { Check, RotateCcw, Save, RefreshCw } from 'lucide-react';
+import { Check, RotateCcw, Save, RefreshCw, LogIn, LogOut, CheckCircle2, UserCircle2 } from 'lucide-react';
 import { useApp } from '../context/AppContext';
+import { PEC_BRANCHES } from '../data/pecStudyData';
 
 const YEARS = ['1st Year', '2nd Year', '3rd Year', '4th Year'];
-const BRANCHES = [
-  'CSE',
-  'CSE-DS',
-  'ECE',
-  'EE',
-  'Mechanical',
-  'Civil',
-  'Aerospace',
-  'Metallurgy',
-  'Production',
-];
+const BRANCHES = PEC_BRANCHES;
+
+const EXAM_OPTIONS = ['Mid-Sem', 'End-Sem', 'Minor / Quiz'];
 
 export default function Settings() {
-  const { profile, updateProfile, resetOnboarding, loadDemoProfile } = useApp();
+  const {
+    profile,
+    updateProfile,
+    resetOnboarding,
+    loadDemoProfile,
+    authUser,
+    openAuthModal,
+    signOut,
+  } = useApp();
 
   const [form, setForm] = useState({
     name: profile.name || '',
     rollNo: profile.rollNo || '',
     year: profile.year || '1st Year',
     branch: profile.branch || 'CSE',
-    examType: profile.examType || 'End-Sem',
-    examDate: profile.examDate || '2027-01-08',
+    examName: profile.examName || profile.examType || 'End-Sem',
+    examDate: profile.examDate || '',
     dailyHours: Number(profile.dailyHours ?? 4),
     targetCgpa: Number(profile.targetCgpa ?? 9.0),
   });
@@ -43,8 +44,8 @@ export default function Settings() {
       rollNo: profile.rollNo || '',
       year: profile.year || '1st Year',
       branch: profile.branch || 'CSE',
-      examType: profile.examType || 'End-Sem',
-      examDate: profile.examDate || '2027-01-08',
+      examName: profile.examName || profile.examType || 'End-Sem',
+      examDate: profile.examDate || '',
       dailyHours: Number(profile.dailyHours ?? 4),
       targetCgpa: Number(profile.targetCgpa ?? 9.0),
     });
@@ -53,6 +54,7 @@ export default function Settings() {
     profile.rollNo,
     profile.year,
     profile.branch,
+    profile.examName,
     profile.examType,
     profile.examDate,
     profile.dailyHours,
@@ -61,13 +63,15 @@ export default function Settings() {
 
   function handleSave(e) {
     e.preventDefault();
+    const chosenExam = (form.examName || 'End-Sem').trim();
     updateProfile({
       name: form.name.trim() || profile.name,
       rollNo: form.rollNo.trim(),
       year: form.year,
       branch: form.branch,
-      examType: form.examType,
-      examDate: form.examDate,
+      examName: chosenExam,
+      examType: chosenExam,
+      examDate: form.examDate.trim(),
       dailyHours: Number(form.dailyHours),
       targetCgpa: Number(form.targetCgpa),
     });
@@ -89,6 +93,71 @@ export default function Settings() {
           </code>
           .
         </p>
+      </div>
+
+      {/* Account Authentication Card */}
+      <div className="flex flex-wrap items-center justify-between gap-4 rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-card)] p-5">
+        <div className="flex min-w-0 items-center gap-3">
+          {authUser ? (
+            <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-[var(--success)]/12 text-[var(--success)]">
+              <CheckCircle2 className="h-5 w-5" />
+            </span>
+          ) : (
+            <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-[var(--bg-elevated)] text-[var(--text-muted)]">
+              <UserCircle2 className="h-5 w-5" />
+            </span>
+          )}
+          <div className="min-w-0">
+            <div className="flex flex-wrap items-center gap-2">
+              <p className="font-serif text-[16.5px] font-medium text-[var(--text-primary)]">
+                {authUser ? authUser.name : 'Guest Mode'}
+              </p>
+              <span
+                className={`rounded-full px-2 py-0.5 text-[10.5px] font-medium ${
+                  authUser
+                    ? 'border border-[var(--success)]/35 bg-[var(--success)]/10 text-[var(--success)]'
+                    : 'border border-[var(--border-subtle)] bg-[var(--bg-elevated)] text-[var(--text-muted)]'
+                }`}
+              >
+                {authUser ? 'Authenticated' : 'Local Session'}
+              </span>
+            </div>
+            <p className="truncate text-[12.5px] text-[var(--text-secondary)]">
+              {authUser
+                ? authUser.email
+                : 'Sign in or create an account to save your profile across sessions.'}
+            </p>
+          </div>
+        </div>
+
+        {authUser ? (
+          <button
+            type="button"
+            onClick={signOut}
+            className="inline-flex items-center gap-1.5 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-4 py-2 text-[12.5px] font-medium text-[var(--text-secondary)] transition-colors hover:border-[var(--border-strong)] hover:text-[var(--text-primary)]"
+          >
+            <LogOut className="h-4 w-4" />
+            Sign Out
+          </button>
+        ) : (
+          <div className="flex flex-wrap items-center gap-2">
+            <button
+              type="button"
+              onClick={() => openAuthModal('login')}
+              className="inline-flex items-center gap-1.5 rounded-xl bg-[var(--accent)] px-4 py-2 text-[12.5px] font-medium text-white transition-colors hover:bg-[var(--accent-hover)]"
+            >
+              <LogIn className="h-4 w-4" />
+              Sign In
+            </button>
+            <button
+              type="button"
+              onClick={() => openAuthModal('signup')}
+              className="inline-flex items-center gap-1.5 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-4 py-2 text-[12.5px] font-medium text-[var(--text-primary)] transition-colors hover:border-[var(--border-strong)]"
+            >
+              Create Account
+            </button>
+          </div>
+        )}
       </div>
 
       <form
@@ -154,20 +223,20 @@ export default function Settings() {
             </select>
           </div>
 
-          <div>
-            <label className="mb-1.5 block text-[12px] font-medium text-[var(--text-secondary)]">
-              Exam Type
+          <div className="sm:col-span-2">
+            <label className="mb-2 block text-[12px] font-medium text-[var(--text-secondary)]">
+              Next Exam Type
             </label>
-            <div className="grid grid-cols-2 gap-1 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-sidebar)] p-1">
-              {['Mid-Sem', 'End-Sem'].map((t) => (
+            <div className="flex flex-wrap gap-2">
+              {EXAM_OPTIONS.map((t) => (
                 <button
                   key={t}
                   type="button"
-                  onClick={() => setForm((f) => ({ ...f, examType: t }))}
-                  className={`rounded-lg py-2 text-[12.5px] font-medium transition-colors ${
-                    form.examType === t
-                      ? 'bg-[var(--accent)] text-white'
-                      : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
+                  onClick={() => setForm((f) => ({ ...f, examName: t }))}
+                  className={`rounded-full border px-3.5 py-1.5 text-[12.5px] font-medium transition-colors ${
+                    form.examName === t
+                      ? 'border-[var(--accent)] bg-[var(--accent)] text-white'
+                      : 'border-[var(--border-subtle)] bg-[var(--bg-elevated)] text-[var(--text-secondary)] hover:border-[var(--border-strong)] hover:text-[var(--text-primary)]'
                   }`}
                 >
                   {t}
@@ -176,10 +245,21 @@ export default function Settings() {
             </div>
           </div>
 
-          <div>
-            <label className="mb-1.5 block text-[12px] font-medium text-[var(--text-secondary)]">
-              Exam Date
-            </label>
+          <div className="sm:col-span-2">
+            <div className="mb-1.5 flex items-center justify-between gap-2">
+              <label className="block text-[12px] font-medium text-[var(--text-secondary)]">
+                Next Exam Date <span className="text-[var(--text-muted)]">(optional)</span>
+              </label>
+              {form.examDate && (
+                <button
+                  type="button"
+                  onClick={() => setForm((f) => ({ ...f, examDate: '' }))}
+                  className="text-[11.5px] font-medium text-[var(--accent)] hover:underline"
+                >
+                  Not decided yet
+                </button>
+              )}
+            </div>
             <input
               type="date"
               value={form.examDate}

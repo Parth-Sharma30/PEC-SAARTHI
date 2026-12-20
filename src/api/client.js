@@ -1,6 +1,28 @@
 const rawApiUrl = import.meta.env.VITE_API_URL || 'http://localhost:8000';
 export const API_BASE = rawApiUrl.replace(/\/+$/, '');
 export const WS_BASE = API_BASE.replace(/^http/i, 'ws');
+export const AUTH_TOKEN_KEY = 'pec_saarthi_auth_token';
+
+export function getAuthToken() {
+  try {
+    return window.localStorage.getItem(AUTH_TOKEN_KEY) || '';
+  } catch {
+    return '';
+  }
+}
+
+export function setAuthToken(token) {
+  try {
+    if (token) window.localStorage.setItem(AUTH_TOKEN_KEY, token);
+    else window.localStorage.removeItem(AUTH_TOKEN_KEY);
+  } catch {
+    // Ignore storage restriction
+  }
+}
+
+export function clearAuthToken() {
+  setAuthToken('');
+}
 
 async function requestJson(path, options = {}, timeoutMs = 25000) {
   const controller = new AbortController();
@@ -66,39 +88,88 @@ export function createRoom({ code, name, subjectCode }) {
   }, 6000);
 }
 
-export function aiExplain({ subjectCode, topic = '', query, imageFile = null, history = [] }) {
+export function aiExplain({
+  subjectCode,
+  topic = '',
+  query,
+  imageFile = null,
+  history = [],
+  studentYear = '1st Year',
+  studentBranch = 'CSE',
+  enrolledSubjects = [],
+}) {
   const form = new FormData();
   form.append('subject_code', subjectCode || 'PH-101');
   form.append('topic', topic || '');
   form.append('query', query || topic || 'Explain this topic');
   form.append('history', JSON.stringify(Array.isArray(history) ? history.slice(-12) : []));
+  form.append('student_year', studentYear || '1st Year');
+  form.append('student_branch', studentBranch || 'CSE');
+  form.append(
+    'enrolled_subjects',
+    JSON.stringify(Array.isArray(enrolledSubjects) ? enrolledSubjects : [])
+  );
   if (imageFile) {
     form.append('image', imageFile);
   }
   return requestJson('/api/ai/explain', { method: 'POST', body: form }, 35000);
 }
 
-export function aiQuiz({ subjectCode, topic = '', count = 5 }) {
+export function aiQuiz({
+  subjectCode,
+  topic = '',
+  count = 5,
+  studentYear = '1st Year',
+  studentBranch = 'CSE',
+}) {
   return requestJson('/api/ai/quiz', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ subject_code: subjectCode, topic, count }),
+    body: JSON.stringify({
+      subject_code: subjectCode,
+      topic,
+      count,
+      student_year: studentYear || '1st Year',
+      student_branch: studentBranch || 'CSE',
+    }),
   }, 35000);
 }
 
-export function aiFlashcards({ subjectCode, topic = '', count = 5 }) {
+export function aiFlashcards({
+  subjectCode,
+  topic = '',
+  count = 5,
+  studentYear = '1st Year',
+  studentBranch = 'CSE',
+}) {
   return requestJson('/api/ai/flashcards', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ subject_code: subjectCode, topic, count }),
+    body: JSON.stringify({
+      subject_code: subjectCode,
+      topic,
+      count,
+      student_year: studentYear || '1st Year',
+      student_branch: studentBranch || 'CSE',
+    }),
   }, 35000);
 }
 
-export function aiCheatSheet({ subjectCode, topic = '' }) {
+export function aiCheatSheet({
+  subjectCode,
+  topic = '',
+  studentYear = '1st Year',
+  studentBranch = 'CSE',
+}) {
   return requestJson('/api/ai/cheatsheet', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ subject_code: subjectCode, topic }),
+    body: JSON.stringify({
+      subject_code: subjectCode,
+      topic,
+      student_year: studentYear || '1st Year',
+      student_branch: studentBranch || 'CSE',
+    }),
   }, 35000);
 }
 
@@ -155,4 +226,45 @@ export function getRoomWsUrl(roomCode, userName = 'Student', subjectCode = 'PH-1
     subject: subjectCode || 'PH-101',
   });
   return `${WS_BASE}/ws/room/${encodeURIComponent(roomCode)}?${params.toString()}`;
+}
+
+export async function authSignup({ name, email, password, rollNo = '', year = '1st Year', branch = 'CSE' }) {
+  const data = await requestJson(
+    '/api/auth/signup',
+    {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ name, email, password, rollNo, year, branch }),
+    },
+    10000
+  );
+  if (data?.token) setAuthToken(data.token);
+  return data;
+}
+
+export async function authLogin({ email, password }) {
+  const data = await requestJson(
+    '/api/auth/login',
+    {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ email, password }),
+    },
+    10000
+  );
+  if (data?.token) setAuthToken(data.token);
+  return data;
+}
+
+export function authMe(tokenOverride = '') {
+  const token = tokenOverride || getAuthToken();
+  if (!token) return Promise.reject(new Error('No auth token'));
+  return requestJson(
+    '/api/auth/me',
+    {
+      method: 'GET',
+      headers: { Authorization: `Bearer ${token}` },
+    },
+    6000
+  );
 }
