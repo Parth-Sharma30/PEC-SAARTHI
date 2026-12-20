@@ -1,0 +1,393 @@
+import { useState } from 'react';
+import { ArrowRight, Check } from 'lucide-react';
+import { useApp } from '../context/AppContext';
+
+const QUICK_SUGGESTIONS = [
+  { label: 'PH-101 PYQs', subjectCode: 'PH-101', topic: 'PH-101 Most Repeated PYQs' },
+  {
+    label: 'End-Sem Formula Sheet',
+    subjectCode: 'PH-101',
+    topic: 'End-Sem Formula Sheet Summary',
+  },
+  {
+    label: 'High-Yield Topics',
+    subjectCode: 'ES-2305',
+    topic: 'High-Yield Exam Topics Breakdown',
+  },
+];
+
+const PYQ_ALERTS = [
+  {
+    id: 'alert-1',
+    subjectCode: 'PH-101',
+    topic: "Maxwell's Equations",
+    frequency: '75% • Unit 2',
+    note: 'Asked in 4 of the last 5 End-Sem papers (8–10 marks derivation).',
+  },
+  {
+    id: 'alert-2',
+    subjectCode: 'ES-2305',
+    topic: 'Network Theorems',
+    frequency: '68% • Unit 1',
+    note: "Thevenin's & Norton's equivalent numericals appear nearly every year.",
+  },
+  {
+    id: 'alert-3',
+    subjectCode: 'CS-101',
+    topic: 'Pointers & Linked Lists',
+    frequency: '72% • Unit 3',
+    note: 'Output tracing & dynamic node insertion carry high weight.',
+  },
+];
+
+function getDaysUntilExam(examDate) {
+  if (!examDate) return 0;
+  const now = new Date();
+  const todayMidnight = new Date(now.getFullYear(), now.getMonth(), now.getDate());
+  const target = new Date(`${examDate}T00:00:00`);
+  if (Number.isNaN(target.getTime())) return 0;
+  return Math.max(0, Math.round((target - todayMidnight) / (1000 * 60 * 60 * 24)));
+}
+
+function getDisplayTitle(block) {
+  const prefix = `${block.subjectCode} `;
+  return block.title.startsWith(prefix) ? block.title.slice(prefix.length) : block.title;
+}
+
+export default function Dashboard() {
+  const {
+    profile,
+    subjects,
+    todayBlocks,
+    personalFiles,
+    toggleBlock,
+    openStudyTopic,
+    setActiveView,
+  } = useApp();
+
+  const [query, setQuery] = useState('');
+
+  const firstName = (profile.name || 'Student').trim().split(/\s+/)[0];
+  const daysRemaining = getDaysUntilExam(profile.examDate);
+
+  const totalTasks = todayBlocks.length;
+  const completedTasks = todayBlocks.filter((b) => b.completed).length;
+  const completionPct = totalTasks === 0 ? 0 : Math.round((completedTasks / totalTasks) * 100);
+
+  const activePackPdfCount = subjects
+    .filter((s) => s.pecPackActive)
+    .reduce((sum, s) => sum + (s.pdfCount || 0), 0);
+  const activePersonalCount = personalFiles.filter((f) => f.active).length;
+  const totalSourcesReady = activePackPdfCount + activePersonalCount;
+
+  const activeBlockId = (
+    todayBlocks.find((b) => !b.completed && b.status === 'active') ||
+    todayBlocks.find((b) => !b.completed && b.type === 'Active Now') ||
+    todayBlocks.find((b) => !b.completed)
+  )?.id;
+
+  const scheduleRows = todayBlocks.slice(0, 4);
+
+  function handleQuickAsk(e) {
+    e.preventDefault();
+    const trimmed = query.trim();
+    if (!trimmed) return;
+    openStudyTopic(subjects[0]?.code || 'PH-101', trimmed);
+    setQuery('');
+  }
+
+  return (
+    <div className="mx-auto max-w-4xl space-y-11 py-6 pb-16">
+      {/* 1. Calm Editorial Hero & Quick Study Bar */}
+      <section>
+        <h1 className="font-serif text-3xl font-medium tracking-tight text-[var(--text-primary)] sm:text-4xl">
+          Welcome back, {firstName}
+        </h1>
+        <p className="mt-2 text-sm text-[var(--text-secondary)]">
+          {profile.year} {profile.branch} • {daysRemaining} days until {profile.examType} •{' '}
+          {profile.streakDays}-day study streak
+        </p>
+
+        <form
+          onSubmit={handleQuickAsk}
+          className="mt-6 flex items-center gap-3 rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-card)] p-2 pl-4 transition-colors focus-within:border-[var(--border-strong)]"
+        >
+          <input
+            type="text"
+            value={query}
+            onChange={(e) => setQuery(e.target.value)}
+            placeholder="What would you like to study today? (e.g., Maxwell's Equations, Thevenin's Theorem...)"
+            className="min-w-0 flex-1 bg-transparent text-sm text-[var(--text-primary)] placeholder-[var(--text-muted)] outline-none"
+          />
+          <button
+            type="submit"
+            disabled={!query.trim()}
+            className="shrink-0 rounded-xl bg-[var(--accent)] px-4 py-2.5 text-sm font-medium text-white transition-colors hover:bg-[var(--accent-hover)] disabled:cursor-not-allowed disabled:opacity-45"
+          >
+            Ask AI
+          </button>
+        </form>
+
+        <div className="mt-3 flex flex-wrap items-center gap-2">
+          {QUICK_SUGGESTIONS.map((item) => (
+            <button
+              key={item.label}
+              type="button"
+              onClick={() => openStudyTopic(item.subjectCode, item.topic)}
+              className="rounded-full border border-[var(--border-subtle)] bg-transparent px-3 py-1 text-xs font-medium text-[var(--text-secondary)] transition-colors hover:border-[var(--border-strong)] hover:bg-[var(--bg-elevated)] hover:text-[var(--text-primary)]"
+            >
+              {item.label}
+            </button>
+          ))}
+        </div>
+      </section>
+
+      {/* 2. Minimalist Hairline-Divided 3-Column Metrics Strip */}
+      <section className="grid grid-cols-1 divide-y divide-[var(--border-subtle)] overflow-hidden rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-card)] sm:grid-cols-3 sm:divide-x sm:divide-y-0">
+        <button
+          type="button"
+          onClick={() => setActiveView('cgpa-roadmap')}
+          className="p-6 text-left transition-colors hover:bg-[var(--bg-elevated)]/60"
+        >
+          <p className="text-xs uppercase tracking-wider text-[var(--text-muted)]">
+            Projected CGPA
+          </p>
+          <div className="mt-2 flex items-baseline gap-1.5">
+            <span className="font-serif text-3xl font-medium text-[var(--text-primary)]">
+              {profile.currentCgpa.toFixed(1)}
+            </span>
+            <span className="font-serif text-lg text-[var(--text-muted)]">
+              / {profile.targetCgpa.toFixed(1)}
+            </span>
+          </div>
+          <p className="mt-2 text-xs text-[var(--text-secondary)]">
+            Target {profile.targetCgpa.toFixed(1)} • View roadmap →
+          </p>
+        </button>
+
+        <button
+          type="button"
+          onClick={() => setActiveView('daily-tracker')}
+          className="p-6 text-left transition-colors hover:bg-[var(--bg-elevated)]/60"
+        >
+          <p className="text-xs uppercase tracking-wider text-[var(--text-muted)]">
+            Today&apos;s Plan
+          </p>
+          <div className="mt-2 flex items-baseline gap-1.5">
+            <span className="font-serif text-3xl font-medium text-[var(--text-primary)]">
+              {completionPct}%
+            </span>
+          </div>
+          <p className="mt-2 text-xs text-[var(--text-secondary)]">
+            {completedTasks} of {totalTasks} study blocks done
+          </p>
+        </button>
+
+        <button
+          type="button"
+          onClick={() => setActiveView('sources')}
+          className="p-6 text-left transition-colors hover:bg-[var(--bg-elevated)]/60"
+        >
+          <p className="text-xs uppercase tracking-wider text-[var(--text-muted)]">
+            Study Sources
+          </p>
+          <div className="mt-2 flex items-baseline gap-1.5">
+            <span className="font-serif text-3xl font-medium text-[var(--text-primary)]">
+              {totalSourcesReady}
+            </span>
+            <span className="text-sm text-[var(--text-muted)]">PDFs</span>
+          </div>
+          <p className="mt-2 text-xs text-[var(--text-secondary)]">
+            PEC Vault + {personalFiles.length} uploads
+          </p>
+        </button>
+      </section>
+
+      {/* 3. Today's Schedule */}
+      <section className="space-y-3.5">
+        <div className="flex items-baseline justify-between gap-4">
+          <h2 className="font-serif text-2xl font-medium tracking-tight text-[var(--text-primary)]">
+            Today&apos;s Schedule
+          </h2>
+          <button
+            type="button"
+            onClick={() => setActiveView('daily-tracker')}
+            className="text-xs font-medium text-[var(--accent)] transition-colors hover:text-[var(--accent-hover)]"
+          >
+            Full tracker →
+          </button>
+        </div>
+
+        <div className="divide-y divide-[var(--border-subtle)] overflow-hidden rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-card)]">
+          {scheduleRows.map((block) => {
+            const isActive = block.id === activeBlockId;
+            const titleText = getDisplayTitle(block);
+
+            return (
+              <div
+                key={block.id}
+                className={`flex flex-col gap-3 px-5 py-4 transition-colors sm:flex-row sm:items-center sm:justify-between ${
+                  isActive
+                    ? 'bg-[var(--accent-soft)]'
+                    : 'hover:bg-[var(--bg-elevated)]/55'
+                }`}
+              >
+                <div className="flex min-w-0 items-start gap-3.5">
+                  <button
+                    type="button"
+                    onClick={() => toggleBlock(block.id)}
+                    aria-label={`Mark ${titleText} as ${
+                      block.completed ? 'incomplete' : 'complete'
+                    }`}
+                    className={`mt-0.5 flex h-5 w-5 shrink-0 items-center justify-center rounded-md border transition-colors ${
+                      block.completed
+                        ? 'border-[var(--success)] bg-[var(--success)] text-white dark:text-[#151413]'
+                        : isActive
+                        ? 'border-[var(--accent)] bg-[var(--bg-card)]'
+                        : 'border-[var(--border-strong)] bg-[var(--bg-card)] hover:border-[var(--accent)]'
+                    }`}
+                  >
+                    {block.completed && <Check className="h-3.5 w-3.5 stroke-[3]" />}
+                  </button>
+
+                  <div className="min-w-0">
+                    <div className="flex flex-wrap items-center gap-2">
+                      <span className="font-mono text-[11.5px] font-medium text-[var(--text-muted)]">
+                        {block.subjectCode}
+                      </span>
+                      <span
+                        className={`text-sm font-medium ${
+                          block.completed
+                            ? 'text-[var(--text-muted)] line-through'
+                            : 'text-[var(--text-primary)]'
+                        }`}
+                      >
+                        {titleText}
+                      </span>
+                    </div>
+                    <div className="mt-1 flex flex-wrap items-center gap-2.5 text-xs text-[var(--text-muted)]">
+                      <span className="font-mono">{block.timeRange}</span>
+                      <span>•</span>
+                      {block.completed ? (
+                        <span className="font-medium text-[var(--success)]">Completed</span>
+                      ) : isActive ? (
+                        <span className="font-medium text-[var(--accent)]">Active now</span>
+                      ) : (
+                        <span>Upcoming</span>
+                      )}
+                    </div>
+                  </div>
+                </div>
+
+                <button
+                  type="button"
+                  onClick={() => openStudyTopic(block.subjectCode, titleText)}
+                  className={`inline-flex shrink-0 items-center gap-1 self-end text-xs font-medium transition-colors sm:self-center ${
+                    isActive
+                      ? 'rounded-lg bg-[var(--accent)] px-3 py-1.5 text-white hover:bg-[var(--accent-hover)]'
+                      : 'text-[var(--text-secondary)] hover:text-[var(--accent)]'
+                  }`}
+                >
+                  Study
+                  <ArrowRight className="h-3.5 w-3.5" />
+                </button>
+              </div>
+            );
+          })}
+        </div>
+      </section>
+
+      {/* 4. Subject Readiness & High-Yield PYQ Alerts */}
+      <div className="grid grid-cols-1 gap-10 md:grid-cols-2">
+        {/* Subject Readiness */}
+        <section className="space-y-4">
+          <div className="flex items-baseline justify-between gap-2">
+            <h2 className="font-serif text-2xl font-medium tracking-tight text-[var(--text-primary)]">
+              Subjects
+            </h2>
+            <button
+              type="button"
+              onClick={() => setActiveView('cgpa-roadmap')}
+              className="text-xs font-medium text-[var(--accent)] transition-colors hover:text-[var(--accent-hover)]"
+            >
+              Impact breakdown →
+            </button>
+          </div>
+
+          <div className="divide-y divide-[var(--border-subtle)] overflow-hidden rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-card)]">
+            {subjects.map((sub) => (
+              <button
+                key={sub.code}
+                type="button"
+                onClick={() => openStudyTopic(sub.code, `${sub.name} Core Concepts`)}
+                className="group block w-full px-5 py-4 text-left transition-colors hover:bg-[var(--bg-elevated)]/60"
+              >
+                <div className="flex items-baseline justify-between gap-3">
+                  <div className="min-w-0">
+                    <span className="font-mono text-[11.5px] font-medium text-[var(--text-muted)]">
+                      {sub.code}
+                    </span>
+                    <p className="truncate text-sm font-medium text-[var(--text-primary)]">
+                      {sub.name}
+                    </p>
+                  </div>
+                  <span className="shrink-0 font-mono text-xs font-medium text-[var(--text-secondary)]">
+                    {sub.readiness}%
+                  </span>
+                </div>
+                <div className="mt-2.5 h-1 w-full overflow-hidden rounded-full bg-[var(--border-subtle)]">
+                  <div
+                    className="h-full rounded-full bg-[var(--accent)] transition-all duration-500"
+                    style={{ width: `${Math.min(100, Math.max(0, sub.readiness))}%` }}
+                  />
+                </div>
+              </button>
+            ))}
+          </div>
+        </section>
+
+        {/* High-Yield PYQ Alerts */}
+        <section className="space-y-4">
+          <div className="flex items-baseline justify-between gap-2">
+            <h2 className="font-serif text-2xl font-medium tracking-tight text-[var(--text-primary)]">
+              Exam Radar Alerts
+            </h2>
+            <button
+              type="button"
+              onClick={() => setActiveView('pyq-bank')}
+              className="text-xs font-medium text-[var(--accent)] transition-colors hover:text-[var(--accent-hover)]"
+            >
+              All PYQs →
+            </button>
+          </div>
+
+          <div className="divide-y divide-[var(--border-subtle)] overflow-hidden rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-card)]">
+            {PYQ_ALERTS.map((alert) => (
+              <button
+                key={alert.id}
+                type="button"
+                onClick={() => openStudyTopic(alert.subjectCode, alert.topic)}
+                className="group block w-full px-5 py-4 text-left transition-colors hover:bg-[var(--bg-elevated)]/60"
+              >
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <span className="text-sm font-medium text-[var(--text-primary)]">
+                    <span className="mr-1.5 font-mono text-[11.5px] text-[var(--text-muted)]">
+                      {alert.subjectCode}
+                    </span>
+                    {alert.topic}
+                  </span>
+                  <span className="font-mono text-[10.5px] font-medium text-[var(--warning)]">
+                    {alert.frequency}
+                  </span>
+                </div>
+                <p className="mt-1 text-xs leading-relaxed text-[var(--text-secondary)]">
+                  {alert.note}
+                </p>
+              </button>
+            ))}
+          </div>
+        </section>
+      </div>
+    </div>
+  );
+}
