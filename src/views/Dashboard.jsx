@@ -97,7 +97,7 @@ export default function Dashboard() {
   }
 
   return (
-    <div className="mx-auto max-w-4xl space-y-11 py-6 pb-16">
+    <div className="animate-fade-up mx-auto max-w-4xl space-y-11 py-6 pb-16">
       {/* 1. Calm Editorial Hero & Quick Study Bar */}
       <section>
         <h1 className="font-serif text-3xl font-medium tracking-tight text-[var(--text-primary)] sm:text-4xl">
@@ -110,7 +110,7 @@ export default function Dashboard() {
 
         <form
           onSubmit={handleQuickAsk}
-          className="mt-6 flex items-center gap-3 rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-card)] p-2 pl-4 transition-colors focus-within:border-[var(--border-strong)]"
+          className="mt-6 flex items-center gap-3 rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-card)] p-2 pl-4 transition-all focus-within:border-[var(--accent)] focus-within:shadow-[0_2px_12px_rgba(194,65,12,0.08)]"
         >
           <input
             type="text"

@@ -925,12 +925,15 @@ export function AppProvider({ children }) {
     });
   }, []);
 
-  const openStudyTopic = useCallback((subjectCode, topic) => {
+  const openStudyTopic = useCallback((subjectCode, topic, options = {}) => {
+    const autoSend = options.autoSend !== false;
     setState((prev) => ({
       ...prev,
       activeStudyContext: {
         subjectCode: subjectCode || prev.activeStudyContext.subjectCode,
         topic: topic || prev.activeStudyContext.topic,
+        autoSend,
+        requestId: autoSend ? Date.now() : null,
       },
       activeView: 'study-room',
     }));
@@ -938,35 +941,63 @@ export function AppProvider({ children }) {
 
   const completeOnboarding = useCallback((formData) => {
     setState((prev) => {
-      const nextProfile = {
-        ...prev.profile,
-        name: formData.name?.trim() || prev.profile.name,
-        rollNo: formData.rollNo?.trim() ?? prev.profile.rollNo,
-        year: formData.year || prev.profile.year,
-        branch: formData.branch || prev.profile.branch,
-        targetCgpa: Number(formData.targetCgpa ?? prev.profile.targetCgpa),
-        currentCgpa: Number(formData.currentCgpa ?? prev.profile.currentCgpa),
-        examType: formData.examType || prev.profile.examType,
-        examDate: formData.examDate || prev.profile.examDate,
-        dailyHours: Number(formData.dailyHours ?? prev.profile.dailyHours),
-        onboardingComplete: true,
-      };
-      const nextSubjects =
+      const rawSubjects =
         Array.isArray(formData.subjects) && formData.subjects.length > 0
           ? formData.subjects
-          : prev.subjects;
+          : DEFAULT_SUBJECTS;
+
+      const nextSubjects = rawSubjects.map((sub) =>
+        normalizeSubject(
+          {
+            ...sub,
+            readiness: toFiniteNumber(sub.readiness, 35, 0, 100),
+            quizScorePct: 0,
+            pyqCoveragePct: 0,
+          },
+          sub
+        )
+      );
+
+      const computedSgpa = computeCreditWeightedSgpa(nextSubjects);
+      const targetCgpa = toFiniteNumber(formData.targetCgpa, prev.profile.targetCgpa, 4, 10);
+
+      const nextProfile = {
+        ...prev.profile,
+        name: formData.name?.trim() || 'Student',
+        rollNo: formData.rollNo?.trim() ?? '',
+        year: formData.year || prev.profile.year,
+        branch: formData.branch || prev.profile.branch,
+        targetCgpa,
+        currentCgpa: computedSgpa,
+        examType: formData.examType || prev.profile.examType,
+        examDate: formData.examDate || prev.profile.examDate,
+        dailyHours: toFiniteNumber(formData.dailyHours, prev.profile.dailyHours, 1, 16),
+        streakDays: 1,
+        onboardingComplete: true,
+      };
+
+      const freshBlocks = prev.todayBlocks.map((block, idx) => ({
+        ...block,
+        completed: false,
+        status: idx === 0 ? 'active' : 'upcoming',
+      }));
 
       return {
         ...prev,
         profile: nextProfile,
         subjects: nextSubjects,
-        cgpaHistory: buildCgpaHistory(nextProfile.currentCgpa, nextProfile.targetCgpa),
+        todayBlocks: freshBlocks,
+        solvedPyqIds: [],
+        cgpaBoostLog: [],
+        cgpaHistory: buildCgpaHistory(computedSgpa, targetCgpa),
         activeStudyContext: {
           subjectCode: nextSubjects[0]?.code || 'PH-101',
           topic:
             nextSubjects[0]?.code === 'PH-101'
               ? "Maxwell's Equations"
               : `${nextSubjects[0]?.name || 'Core'} Fundamentals`,
+          autoSend: false,
+          requestId: null,
         },
         activeView: 'dashboard',
         sidebarOpen: true,

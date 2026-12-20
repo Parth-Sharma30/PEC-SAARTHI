@@ -23,6 +23,7 @@ import {
   Flame,
   Sun,
   Moon,
+  Menu,
 } from 'lucide-react';
 import SaarthiLogo from './SaarthiLogo';
 import ExamRadarDrawer from './ExamRadarDrawer';
@@ -124,34 +125,59 @@ export default function Layout({ children }) {
         />
       )}
 
-      {/* Left Collapsible Sidebar (244px -> 0px; overlay on < lg) */}
+      {/* Left Collapsible Sidebar (244px <-> 68px mini rail on lg+; overlay drawer on < lg) */}
       <aside
         aria-label="Primary Navigation"
-        className={`flex h-full shrink-0 flex-col overflow-hidden bg-[var(--bg-sidebar)] transition-[width,border-color,background-color] duration-200 ease-out max-lg:fixed max-lg:inset-y-0 max-lg:left-0 max-lg:z-40 lg:relative lg:z-30 ${
+        onDoubleClick={(e) => {
+          if (e.target.closest('button, a, input')) return;
+          toggleSidebar();
+        }}
+        className={`flex h-full shrink-0 flex-col overflow-hidden bg-[var(--bg-sidebar)] transition-[width] duration-200 ease-out max-lg:fixed max-lg:inset-y-0 max-lg:left-0 max-lg:z-40 lg:relative lg:z-30 ${
           sidebarOpen
-            ? 'w-[244px] border-r border-[var(--border-subtle)] max-lg:shadow-xl'
-            : 'w-0 border-r-0 border-transparent'
+            ? 'w-[244px] border-r border-[var(--border-subtle)] max-lg:shadow-xl lg:w-[244px]'
+            : 'max-lg:w-0 max-lg:border-r-0 lg:w-[68px] lg:border-r lg:border-[var(--border-subtle)]'
         }`}
       >
-        <div className="flex h-full w-[244px] flex-col">
-          {/* Top Brand + Collapse Button */}
-          <div className="flex h-14 shrink-0 items-center justify-between border-b border-[var(--border-subtle)] px-3.5">
-            <button
-              type="button"
-              onClick={() => handleNavSelect('dashboard')}
-              className="rounded-lg text-left focus:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)]/40"
-            >
-              <SaarthiLogo size="sm" />
-            </button>
-            <button
-              type="button"
-              onClick={toggleSidebar}
-              title="Collapse sidebar"
-              aria-label="Collapse sidebar"
-              className="flex h-7 w-7 items-center justify-center rounded-lg text-[var(--text-muted)] transition-colors hover:bg-[var(--bg-elevated)] hover:text-[var(--text-primary)]"
-            >
-              <PanelLeftClose className="h-4 w-4" />
-            </button>
+        <div className="flex h-full w-full flex-col max-lg:w-[244px] lg:w-full">
+          {/* Top Brand + Collapse / Hover-Expand Toggle */}
+          <div
+            className={`flex h-14 shrink-0 items-center border-b border-[var(--border-subtle)] ${
+              sidebarOpen ? 'justify-between px-3.5' : 'justify-between px-3.5 lg:justify-center lg:px-0'
+            }`}
+          >
+            {sidebarOpen ? (
+              <>
+                <button
+                  type="button"
+                  onClick={() => handleNavSelect('dashboard')}
+                  className="min-w-0 rounded-lg text-left focus:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)]/40"
+                >
+                  <SaarthiLogo size="sm" />
+                </button>
+                <button
+                  type="button"
+                  onClick={toggleSidebar}
+                  title="Collapse sidebar"
+                  aria-label="Collapse sidebar"
+                  className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg text-[var(--text-muted)] transition-colors hover:bg-[var(--bg-elevated)] hover:text-[var(--text-primary)]"
+                >
+                  <PanelLeftClose className="h-4 w-4" />
+                </button>
+              </>
+            ) : (
+              <button
+                type="button"
+                onClick={toggleSidebar}
+                title="Expand sidebar"
+                aria-label="Expand sidebar"
+                className="group relative flex h-9 w-9 items-center justify-center rounded-lg transition-colors hover:bg-[var(--bg-elevated)] focus:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)]/40"
+              >
+                <span className="transition-opacity duration-150 group-hover:opacity-0">
+                  <SaarthiLogo size="sm" iconOnly />
+                </span>
+                <PanelLeftOpen className="absolute h-4 w-4 text-[var(--text-primary)] opacity-0 transition-opacity duration-150 group-hover:opacity-100" />
+              </button>
+            )}
           </div>
 
           {/* Primary Nav */}
@@ -164,8 +190,14 @@ export default function Layout({ children }) {
                   <button
                     key={item.id}
                     type="button"
+                    title={item.label}
+                    aria-label={item.label}
                     onClick={() => handleNavSelect(item.id)}
-                    className={`group flex w-full items-center gap-2.5 rounded-lg px-2.5 py-2 text-[13.5px] transition-colors ${
+                    className={`group flex w-full items-center rounded-lg py-2 text-[13.5px] transition-colors ${
+                      sidebarOpen
+                        ? 'gap-2.5 px-2.5'
+                        : 'gap-2.5 px-2.5 lg:justify-center lg:gap-0 lg:px-0'
+                    } ${
                       isActive
                         ? 'bg-[var(--accent-soft)] font-medium text-[var(--accent)]'
                         : 'font-normal text-[var(--text-secondary)] hover:bg-[var(--bg-elevated)] hover:text-[var(--text-primary)]'
@@ -178,7 +210,13 @@ export default function Layout({ children }) {
                           : 'text-[var(--text-muted)] group-hover:text-[var(--text-secondary)]'
                       }`}
                     />
-                    <span className="truncate">{item.label}</span>
+                    <span
+                      className={`truncate whitespace-nowrap ${
+                        sidebarOpen ? '' : 'lg:hidden'
+                      }`}
+                    >
+                      {item.label}
+                    </span>
                   </button>
                 );
               })}
@@ -191,14 +229,24 @@ export default function Layout({ children }) {
             <div className="space-y-0.5">
               <button
                 type="button"
+                title="Sources & Files"
+                aria-label="Sources & Files"
                 onClick={() => handleNavSelect('sources')}
-                className={`group flex w-full items-center justify-between gap-2 rounded-lg px-2.5 py-2 text-[13.5px] transition-colors ${
+                className={`group flex w-full items-center rounded-lg py-2 text-[13.5px] transition-colors ${
+                  sidebarOpen
+                    ? 'justify-between gap-2 px-2.5'
+                    : 'justify-between gap-2 px-2.5 lg:justify-center lg:gap-0 lg:px-0'
+                } ${
                   activeView === 'sources'
                     ? 'bg-[var(--accent-soft)] font-medium text-[var(--accent)]'
                     : 'font-normal text-[var(--text-secondary)] hover:bg-[var(--bg-elevated)] hover:text-[var(--text-primary)]'
                 }`}
               >
-                <span className="flex min-w-0 items-center gap-2.5">
+                <span
+                  className={`flex min-w-0 items-center ${
+                    sidebarOpen ? 'gap-2.5' : 'gap-2.5 lg:gap-0'
+                  }`}
+                >
                   <FolderKanban
                     className={`h-4 w-4 shrink-0 transition-colors ${
                       activeView === 'sources'
@@ -206,17 +254,33 @@ export default function Layout({ children }) {
                         : 'text-[var(--text-muted)] group-hover:text-[var(--text-secondary)]'
                     }`}
                   />
-                  <span className="truncate">Sources &amp; Files</span>
+                  <span
+                    className={`truncate whitespace-nowrap ${
+                      sidebarOpen ? '' : 'lg:hidden'
+                    }`}
+                  >
+                    Sources &amp; Files
+                  </span>
                 </span>
-                <span className="shrink-0 rounded-full border border-[var(--border-subtle)] bg-[var(--bg-card)] px-1.5 py-0.5 font-mono text-[10px] font-medium text-[var(--text-secondary)]">
+                <span
+                  className={`shrink-0 whitespace-nowrap rounded-full border border-[var(--border-subtle)] bg-[var(--bg-card)] px-1.5 py-0.5 font-mono text-[10px] font-medium text-[var(--text-secondary)] ${
+                    sidebarOpen ? '' : 'lg:hidden'
+                  }`}
+                >
                   PEC + {personalFiles.length}
                 </span>
               </button>
 
               <button
                 type="button"
+                title="Settings"
+                aria-label="Settings"
                 onClick={() => handleNavSelect('settings')}
-                className={`group flex w-full items-center gap-2.5 rounded-lg px-2.5 py-2 text-[13.5px] transition-colors ${
+                className={`group flex w-full items-center rounded-lg py-2 text-[13.5px] transition-colors ${
+                  sidebarOpen
+                    ? 'gap-2.5 px-2.5'
+                    : 'gap-2.5 px-2.5 lg:justify-center lg:gap-0 lg:px-0'
+                } ${
                   activeView === 'settings'
                     ? 'bg-[var(--accent-soft)] font-medium text-[var(--accent)]'
                     : 'font-normal text-[var(--text-secondary)] hover:bg-[var(--bg-elevated)] hover:text-[var(--text-primary)]'
@@ -229,35 +293,55 @@ export default function Layout({ children }) {
                       : 'text-[var(--text-muted)] group-hover:text-[var(--text-secondary)]'
                   }`}
                 />
-                <span className="truncate">Settings</span>
+                <span
+                  className={`truncate whitespace-nowrap ${
+                    sidebarOpen ? '' : 'lg:hidden'
+                  }`}
+                >
+                  Settings
+                </span>
               </button>
             </div>
           </div>
 
-          {/* Bottom Profile Card */}
+          {/* Bottom Profile Card / Mini Avatar */}
           <div className="shrink-0 border-t border-[var(--border-subtle)] p-2.5">
-            <div className="flex items-center gap-2.5 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-card)] px-2.5 py-2">
-              <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-[var(--accent-soft)] font-serif text-[13px] font-semibold text-[var(--accent)]">
-                {getInitials(profile.name)}
+            {sidebarOpen ? (
+              <div className="flex items-center gap-2.5 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-card)] px-2.5 py-2">
+                <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-[var(--accent-soft)] font-serif text-[13px] font-semibold text-[var(--accent)]">
+                  {getInitials(profile.name)}
+                </div>
+                <div className="min-w-0 flex-1">
+                  <p className="truncate whitespace-nowrap text-[13px] font-medium text-[var(--text-primary)]">
+                    {profile.name}
+                  </p>
+                  <p className="truncate whitespace-nowrap text-[11px] text-[var(--text-muted)]">
+                    {profile.year} • {profile.branch} • PEC
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  onClick={resetOnboarding}
+                  title="Re-open Onboarding Wizard"
+                  aria-label="Re-open Onboarding Wizard"
+                  className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg text-[var(--text-muted)] transition-colors hover:bg-[var(--bg-elevated)] hover:text-[var(--accent)]"
+                >
+                  <RotateCcw className="h-3.5 w-3.5" />
+                </button>
               </div>
-              <div className="min-w-0 flex-1">
-                <p className="truncate text-[13px] font-medium text-[var(--text-primary)]">
-                  {profile.name}
-                </p>
-                <p className="truncate text-[11px] text-[var(--text-muted)]">
-                  {profile.year} • {profile.branch} • PEC
-                </p>
+            ) : (
+              <div className="flex justify-center py-1">
+                <button
+                  type="button"
+                  onClick={() => handleNavSelect('settings')}
+                  title={`${profile.name} — Settings`}
+                  aria-label={`${profile.name} — Settings`}
+                  className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-card)] font-serif text-[13px] font-semibold text-[var(--accent)] transition-colors hover:border-[var(--accent)]/40 hover:bg-[var(--accent-soft)]"
+                >
+                  {getInitials(profile.name)}
+                </button>
               </div>
-              <button
-                type="button"
-                onClick={resetOnboarding}
-                title="Re-open Onboarding Wizard"
-                aria-label="Re-open Onboarding Wizard"
-                className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg text-[var(--text-muted)] transition-colors hover:bg-[var(--bg-elevated)] hover:text-[var(--accent)]"
-              >
-                <RotateCcw className="h-3.5 w-3.5" />
-              </button>
-            </div>
+            )}
           </div>
         </div>
       </aside>
@@ -266,7 +350,7 @@ export default function Layout({ children }) {
       <div className="flex min-w-0 flex-1 flex-col overflow-hidden">
         {/* Minimal 56px Top Header Bar */}
         <header className="sticky top-0 z-20 flex h-14 shrink-0 items-center justify-between border-b border-[var(--border-subtle)] bg-[var(--bg-app)]/90 px-4 backdrop-blur-md transition-colors">
-          {/* Left: Expand toggle (when collapsed) + Editorial Breadcrumb */}
+          {/* Left: Expand toggle (mobile/tablet only when collapsed) + Editorial Breadcrumb */}
           <div className="flex min-w-0 items-center gap-2.5">
             {!sidebarOpen && (
               <button
@@ -274,7 +358,7 @@ export default function Layout({ children }) {
                 onClick={toggleSidebar}
                 title="Expand sidebar"
                 aria-label="Expand sidebar"
-                className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-card)] text-[var(--text-secondary)] transition-colors hover:border-[var(--border-strong)] hover:text-[var(--text-primary)]"
+                className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-card)] text-[var(--text-secondary)] transition-colors hover:border-[var(--border-strong)] hover:text-[var(--text-primary)] lg:hidden"
               >
                 <PanelLeftOpen className="h-4 w-4" />
               </button>
@@ -460,10 +544,57 @@ export default function Layout({ children }) {
         </header>
 
         {/* Main Scrollable Content Area */}
-        <main className="flex-1 overflow-y-auto overflow-x-hidden bg-[var(--bg-app)] transition-colors">
+        <main className="flex-1 overflow-y-auto overflow-x-hidden bg-[var(--bg-app)] pb-20 transition-colors md:pb-0">
           <div className="mx-auto w-full max-w-6xl px-4 py-5 sm:px-7 sm:py-6">{children}</div>
         </main>
       </div>
+
+      {/* Mobile Bottom Navigation Bar (md:hidden) */}
+      <nav
+        aria-label="Mobile Navigation"
+        className="fixed bottom-0 left-0 right-0 z-30 border-t border-[var(--border-subtle)] bg-[var(--bg-card)]/95 backdrop-blur-md md:hidden"
+        style={{ paddingBottom: 'max(0.25rem, env(safe-area-inset-bottom, 0px))' }}
+      >
+        <div className="grid grid-cols-5 items-center px-1 pt-1.5">
+          {[
+            { id: 'dashboard', label: 'Home', icon: LayoutDashboard },
+            { id: 'study-room', label: 'AI Room', icon: Sparkles },
+            { id: 'group-study', label: 'Group', icon: Users },
+            { id: 'cgpa-roadmap', label: 'SGPA', icon: TrendingUp },
+          ].map((item) => {
+            const Icon = item.icon;
+            const isActive = activeView === item.id;
+            return (
+              <button
+                key={item.id}
+                type="button"
+                onClick={() => setActiveView(item.id)}
+                className={`flex flex-col items-center justify-center gap-0.5 rounded-lg py-1.5 text-[10.5px] font-medium transition-colors ${
+                  isActive
+                    ? 'text-[var(--accent)]'
+                    : 'text-[var(--text-muted)] hover:text-[var(--text-primary)]'
+                }`}
+              >
+                <Icon className="h-[18px] w-[18px]" />
+                <span className="truncate">{item.label}</span>
+              </button>
+            );
+          })}
+          <button
+            type="button"
+            onClick={toggleSidebar}
+            aria-label="Open more navigation options"
+            className={`flex flex-col items-center justify-center gap-0.5 rounded-lg py-1.5 text-[10.5px] font-medium transition-colors ${
+              sidebarOpen || ['daily-tracker', 'pyq-bank', 'sources', 'settings'].includes(activeView)
+                ? 'text-[var(--accent)]'
+                : 'text-[var(--text-muted)] hover:text-[var(--text-primary)]'
+            }`}
+          >
+            <Menu className="h-[18px] w-[18px]" />
+            <span>More</span>
+          </button>
+        </div>
+      </nav>
 
       {/* Mobile / Tablet Backdrop for Right Exam Radar Drawer */}
       {examRadarOpen && (

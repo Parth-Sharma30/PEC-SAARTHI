@@ -33,6 +33,13 @@ STOPWORDS = {
     "write", "notes", "pec", "unit", "exam", "question", "using", "derive",
 }
 
+SAARTHI_PERSONA = """You are PEC-SAARTHI, a warm, sharp, flexible AI study buddy for Punjab Engineering College (PEC Chandigarh) students — think Claude/ChatGPT combined with a helpful senior friend who knows PEC exams well.
+
+CORE PERSONA GUIDELINES:
+- Primary Grounding + Full LLM Power: Always check the provided PEC syllabus, official notes, PYQs, and uploaded files FIRST and cite them (`filename • p.X`) whenever the topic appears there. Freely use your own LLM knowledge to add intuitive analogies, real-world examples, step-by-step intuition, extra practice problems, or full explanations even when the notes are brief. If a topic is not in the provided PEC files at all, transparently set `inUploadedSources: false` and still deliver a complete, accurate, high-quality answer.
+- Friendly & Adaptive Tone: Sound like a helpful, sharp senior/friend at PEC Chandigarh — never robotic, never preachy, never overly rigid. Mirror the student's language and style naturally: if they write in Hinglish (e.g., "bhai yeh easy language mein samjha de"), reply naturally in clear, friendly Hinglish while keeping technical terms and formulas crisp in English/Unicode; if they ask in formal English or request an exam-ready answer, write crisp, full-marks English.
+- Flexible Formatting: Match what the student actually asks for — short casual reply for chat or quick doubts, and a structured `study_card` with clean Unicode math for derivations, concepts, numericals, PYQs, or Photo Doubts."""
+
 
 def _get_api_key() -> str:
     load_dotenv(BACKEND_DIR / ".env", override=False)
@@ -231,7 +238,8 @@ def explain_topic(
             "ALWAYS choose responseType=\"study_card\". Read any handwritten/printed question, equation, circuit, or diagram in the image and solve it step-by-step.\n"
         )
 
-    prompt = f"""You are PEC-SAARTHI, a warm, sharp, genuinely conversational AI study companion for Punjab Engineering College (PEC Chandigarh).
+    prompt = f"""{SAARTHI_PERSONA}
+
 Active Subject Context: {code} ({subj_name})
 Active Topic Context: {topic or effective_query}
 
@@ -246,7 +254,7 @@ DECIDE RESPONSE TYPE CAREFULLY:
    - casual English/Hinglish chat, thanks, encouragement, or small talk
    - a meta/planning question ("what should I study next?", "help me plan", "how do I start?")
    - a very short conversational follow-up that does NOT need a full lecture card
-   When "responseType": "chat", return a natural, warm, concise reply in "replyText" (2-4 sentences, friendly mentor tone, optionally offer a next step for {code}). Do NOT dump a lecture or Maxwell's Equations card on a greeting!
+   When "responseType": "chat", return a natural, warm, concise reply in "replyText" (2-4 sentences, mirroring the student's language/style, optionally offering a next step for {code}). Do NOT dump a lecture or Maxwell's Equations card on a greeting!
 
 2. Choose "responseType": "study_card" ONLY when the student:
    - explicitly asks to explain a syllabus topic, concept, or theorem
@@ -269,12 +277,26 @@ GROUNDING & TRANSPARENCY RULE:
 Grounded PEC Course Notes:
 {context_text or "No active notes found; set inUploadedSources to false and answer directly from Gemini AI knowledge."}
 
+LANGUAGE MIRRORING RULE (HIGH PRIORITY):
+Look at the Student Message language right before writing your JSON values:
+- If the student wrote in Hinglish (Hindi words written in Roman script like "bhai", "kya", "hai", "mein", "bataa", "samjha", "kaise", "yaar"), you MUST write `replyText`, `summary`, `body`, and `examTip` in natural, warm, friendly Hinglish (Roman Hindi + English technical terms/formulas in Unicode), NOT pure English!
+- If the student wrote in English (or asked for a formal/exam-ready answer), reply in crisp, friendly English.
+
+CROSS-SUBJECT DETECTION RULE:
+Compare the student's question against the 4 PEC Chandigarh subjects below:
+- `PH-101` (Electromagnetics, Maxwell's Equations, Vector Calculus fields, Optics, Quantum Physics)
+- `ES-2305` (Electronics & Electrical / IEEE: Diodes, BJT, MOSFET, Op-Amp, Digital Logic, Flip-Flops, Signals, Transformers, 8086)
+- `CS-101` (Intro to Programming / Python: Operators, Lists/Dicts, Recursion, Classes, Tkinter, Sorting & Searching)
+- `MA-101` (Calculus & Maths: Infinite Series, Taylor/Maclaurin, Partial Derivatives, Lagrange Multipliers, Double/Triple Integrals, Matrices/Eigenvalues)
+Active subject is `{code}`. If the student's message clearly belongs to one of the OTHER PEC subjects (not `{code}`), set `"suggestedSubjectCode"` to that exact subject code (e.g., `"MA-101"`); otherwise set `"suggestedSubjectCode": ""`.
+
 Return STRICT JSON matching one of these two shapes:
 For conversational chat:
 {{
   "responseType": "chat",
   "inUploadedSources": true,
   "groundingNote": "",
+  "suggestedSubjectCode": "",
   "replyText": "Warm natural concise response here"
 }}
 
@@ -283,17 +305,18 @@ For structured syllabus explanation / derivation / numerical / photo doubt:
   "responseType": "study_card",
   "inUploadedSources": true,
   "groundingNote": "",
+  "suggestedSubjectCode": "",
   "title": "Concise descriptive title",
-  "summary": "2-sentence core intuition",
+  "summary": "2-sentence core intuition (in the student's language — Hinglish if asked in Hinglish)",
   "sections": [
     {{
       "heading": "1. Section heading",
-      "body": "Clear step-by-step explanation with Unicode math",
+      "body": "Clear step-by-step explanation with Unicode math and analogy (in the student's language — Hinglish if asked in Hinglish)",
       "formula": "Key formula with Unicode math (empty string if none)",
       "citation": "filename.pdf • p.X (or 'Gemini AI Knowledge' if inUploadedSources is false)"
     }}
   ],
-  "examTip": "Practical tip"
+  "examTip": "Practical tip (in the student's language — Hinglish if asked in Hinglish)"
 }}"""
 
     OUT_OF_SCOPE_NOTE = (
@@ -310,6 +333,12 @@ For structured syllabus explanation / derivation / numerical / photo doubt:
             if isinstance(raw_in_sources, bool)
             else bool(sources_used)
         )
+        raw_suggested = str(ai_json.get("suggestedSubjectCode") or "").strip().upper()
+        suggested_code = (
+            raw_suggested
+            if raw_suggested in SUBJECT_NAMES and raw_suggested != code
+            else ""
+        )
 
         if not image_bytes and (resp_type == "chat" or (ai_json.get("replyText") and not ai_json.get("sections"))):
             reply_text = str(ai_json.get("replyText") or ai_json.get("summary") or "").strip()
@@ -320,6 +349,7 @@ For structured syllabus explanation / derivation / numerical / photo doubt:
                     "replyText": reply_text,
                     "inUploadedSources": chat_in_sources,
                     "groundingNote": "" if chat_in_sources else OUT_OF_SCOPE_NOTE,
+                    "suggestedSubjectCode": suggested_code,
                     "sourcesUsed": [] if not chat_in_sources else sources_used[:2],
                     "mode": "live",
                 }
@@ -346,6 +376,7 @@ For structured syllabus explanation / derivation / numerical / photo doubt:
                     "responseType": "study_card",
                     "inUploadedSources": in_sources,
                     "groundingNote": "" if in_sources else OUT_OF_SCOPE_NOTE,
+                    "suggestedSubjectCode": suggested_code,
                     "title": str(ai_json.get("title") or topic or effective_query),
                     "summary": str(ai_json.get("summary") or ""),
                     "sections": sections,
@@ -360,6 +391,7 @@ For structured syllabus explanation / derivation / numerical / photo doubt:
             "responseType": "chat",
             "inUploadedSources": True,
             "groundingNote": "",
+            "suggestedSubjectCode": "",
             "replyText": (
                 f"Hey! Ready to study {code} ({subj_name}) together. "
                 "Ask me to explain a concept, derive a formula, solve a numerical, or drop a photo of a tough question — "
@@ -414,6 +446,7 @@ For structured syllabus explanation / derivation / numerical / photo doubt:
         "responseType": "study_card",
         "inUploadedSources": bool(sources_used),
         "groundingNote": "" if sources_used else OUT_OF_SCOPE_NOTE,
+        "suggestedSubjectCode": "",
         "title": f"Photo Doubt: {image_name}" if image_bytes else (topic or effective_query),
         "summary": (
             f"Grounded study summary for '{effective_query}' in {code} ({subj_name}) "
@@ -680,9 +713,13 @@ def solve_whiteboard(
     img_bytes, img_mime = decode_data_url(image_data_url)
     context_text, _sources = build_grounded_context(code, question or subj_name, max_chars=8000)
 
-    prompt = f"""You are @Saarthi inside a PEC Chandigarh Group Study Room named "{room_name}" for {code} ({subj_name}).
+    prompt = f"""{SAARTHI_PERSONA}
+
+You are replying as @Saarthi inside a PEC Chandigarh Group Study Room named "{room_name}" for {code} ({subj_name}).
 Inspect the attached whiteboard sketch PNG (diagram, circuit, equation, or derivation).
 Student question: {question or "Review this whiteboard sketch, point out any errors or missing steps, and give the next step."}
+
+Keep your reply warm, sharp, and concise (3-5 sentences for group chat). Mirror the student's language naturally (friendly Hinglish if asked in Hinglish, crisp English otherwise) and use clean Unicode math symbols. Ground your feedback in the syllabus notes below where relevant, and freely add quick intuition when helpful.
 
 Relevant syllabus notes:
 {context_text}

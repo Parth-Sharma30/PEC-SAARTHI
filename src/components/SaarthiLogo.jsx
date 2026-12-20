@@ -1,8 +1,27 @@
-export default function SaarthiLogo({ size = 'md', showText = true, className = '' }) {
+export default function SaarthiLogo({
+  size = 'md',
+  showText = true,
+  iconOnly = false,
+  className = '',
+}) {
+  const displayText = showText && !iconOnly;
   const containerSize =
-    size === 'sm' ? 'h-8 w-8 rounded-lg' : size === 'lg' ? 'h-11 w-11 rounded-xl' : 'h-9 w-9 rounded-xl';
-  const svgSize = size === 'sm' ? 20 : size === 'lg' ? 28 : 23;
-  const wordmarkSize = size === 'lg' ? 'text-[20px]' : size === 'sm' ? 'text-[15.5px]' : 'text-[17px]';
+    size === 'xs'
+      ? 'h-6 w-6 rounded-md'
+      : size === 'sm'
+      ? 'h-8 w-8 rounded-lg'
+      : size === 'lg'
+      ? 'h-11 w-11 rounded-xl'
+      : 'h-9 w-9 rounded-xl';
+  const svgSize = size === 'xs' ? 15 : size === 'sm' ? 20 : size === 'lg' ? 28 : 23;
+  const wordmarkSize =
+    size === 'xs'
+      ? 'text-[14px]'
+      : size === 'lg'
+      ? 'text-[20px]'
+      : size === 'sm'
+      ? 'text-[15.5px]'
+      : 'text-[17px]';
 
   // Evenly spaced upper Rath Chakra spokes (every 30 deg, 12-spoke chariot wheel geometry)
   // Center (16, 18.6), spanning inner clearance r=2.7 to rim r=8.2
@@ -80,7 +99,7 @@ export default function SaarthiLogo({ size = 'md', showText = true, className = 
         </svg>
       </div>
 
-      {showText && (
+      {displayText && (
         <div className="flex flex-col leading-none">
           <span
             className={`font-serif font-semibold tracking-tight text-[var(--text-primary)] ${wordmarkSize}`}

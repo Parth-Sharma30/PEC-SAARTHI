@@ -18,7 +18,6 @@ import {
   AlertCircle,
   CheckCircle2,
   Database,
-  Loader2,
   Image as ImageIcon,
   FileUp,
   Mic,
@@ -28,12 +27,14 @@ import {
   Trash2,
 } from 'lucide-react';
 import { useApp } from '../context/AppContext';
+import SaarthiLogo from '../components/SaarthiLogo';
 import { getStudyPack, generateExplanationForQuery } from '../data/pecStudyData';
 import {
   aiExplain,
   aiQuiz,
   aiFlashcards,
   aiCheatSheet,
+  fetchDocuments,
 } from '../api/client';
 
 function ModeBadge({ mode }) {
@@ -84,94 +85,423 @@ function estimatePages(bytes) {
   return Math.max(2, Math.min(120, Math.round(bytes / 95000)));
 }
 
-/* -------------------- Sub-Card: Conversational AI Bubble -------------------- */
-function ChatReplyBubble({ text, mode = 'local', inUploadedSources = true }) {
+/* -------------------- Smooth Editorial Streaming Hook -------------------- */
+function useStreamedText(text, enabled, onComplete) {
+  const fullText = typeof text === 'string' ? text : '';
+  const shouldStream = (() => {
+    if (!enabled || !fullText) return false;
+    if (typeof window === 'undefined') return false;
+    return !window.matchMedia?.('(prefers-reduced-motion: reduce)')?.matches;
+  })();
+
+  const [state, setState] = useState(() => ({
+    displayed: shouldStream ? '' : fullText,
+    streaming: shouldStream,
+  }));
+  const timerRef = useRef(null);
+  const completedRef = useRef(!shouldStream);
+  const onCompleteRef = useRef(onComplete);
+  onCompleteRef.current = onComplete;
+
+  const finishNow = useCallback(() => {
+    if (timerRef.current) {
+      clearInterval(timerRef.current);
+      timerRef.current = null;
+    }
+    if (!completedRef.current) {
+      completedRef.current = true;
+      setState({ displayed: fullText, streaming: false });
+      onCompleteRef.current?.();
+    }
+  }, [fullText]);
+
+  useEffect(() => {
+    if (!shouldStream) {
+      if (timerRef.current) {
+        clearInterval(timerRef.current);
+        timerRef.current = null;
+      }
+      setState({ displayed: fullText, streaming: false });
+      if (!completedRef.current) {
+        completedRef.current = true;
+        onCompleteRef.current?.();
+      }
+      return undefined;
+    }
+
+    const tokens = fullText.match(/\S+\s*/g) || [fullText];
+    let cursor = Math.min(tokens.length, 2);
+    completedRef.current = false;
+    setState({ displayed: tokens.slice(0, cursor).join(''), streaming: cursor < tokens.length });
+
+    if (cursor >= tokens.length) {
+      completedRef.current = true;
+      onCompleteRef.current?.();
+      return undefined;
+    }
+
+    timerRef.current = setInterval(() => {
+      const step = cursor % 3 === 0 ? 2 : 1;
+      cursor = Math.min(tokens.length, cursor + step);
+      const done = cursor >= tokens.length;
+      setState({ displayed: tokens.slice(0, cursor).join(''), streaming: !done });
+      if (done) {
+        if (timerRef.current) {
+          clearInterval(timerRef.current);
+          timerRef.current = null;
+        }
+        if (!completedRef.current) {
+          completedRef.current = true;
+          onCompleteRef.current?.();
+        }
+      }
+    }, 22);
+
+    return () => {
+      if (timerRef.current) {
+        clearInterval(timerRef.current);
+        timerRef.current = null;
+      }
+    };
+  }, [fullText, shouldStream]);
+
+  return {
+    displayedText: state.displayed,
+    isStreaming: state.streaming,
+    finishNow,
+  };
+}
+
+function StreamCursor() {
   return (
-    <article className="max-w-[92%] rounded-2xl rounded-tl-sm border border-[var(--border-subtle)] bg-[var(--bg-card)] px-5 py-4">
-      <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
-        <div className="flex items-center gap-2">
-          <span className="h-1.5 w-1.5 rounded-full bg-[var(--accent)]" />
-          <span className="font-mono text-[10.5px] font-medium uppercase tracking-wider text-[var(--accent)]">
-            PEC-SAARTHI
-          </span>
-        </div>
-        <ModeBadge mode={mode} />
+    <span
+      aria-hidden="true"
+      className="ml-0.5 inline-block h-[1.05em] w-[2px] translate-y-[2px] animate-pulse bg-[var(--accent)]"
+    />
+  );
+}
+
+/* -------------------- Sub-Component: Copyable Formula Box -------------------- */
+function FormulaBox({ formula }) {
+  const [copied, setCopied] = useState(false);
+  const timerRef = useRef(null);
+
+  useEffect(() => {
+    return () => {
+      if (timerRef.current) clearTimeout(timerRef.current);
+    };
+  }, []);
+
+  async function handleCopy() {
+    try {
+      await navigator.clipboard.writeText(formula);
+    } catch {
+      // Ignore clipboard restriction
+    }
+    setCopied(true);
+    if (timerRef.current) clearTimeout(timerRef.current);
+    timerRef.current = setTimeout(() => setCopied(false), 1600);
+  }
+
+  return (
+    <div className="group/formula mt-3 flex items-center justify-between gap-3 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-card)] px-3.5 py-2.5">
+      <div className="min-w-0 overflow-x-auto font-mono text-[13.5px] font-medium leading-[1.6] text-[var(--text-primary)]">
+        {formula}
       </div>
-      {inUploadedSources === false && (
-        <div className="mb-2.5 rounded-lg border border-[var(--warning)]/30 bg-[var(--warning)]/10 px-3 py-1.5 text-[12px] text-[var(--warning)]">
-          Not in your syllabus / uploaded files — answered via Gemini AI
-        </div>
-      )}
-      <p className="whitespace-pre-line text-[14px] leading-relaxed text-[var(--text-primary)]">
-        {text}
+      <button
+        type="button"
+        onClick={handleCopy}
+        title={copied ? 'Copied formula' : 'Copy formula'}
+        aria-label={copied ? 'Copied formula' : 'Copy formula'}
+        className="flex h-6 w-6 shrink-0 items-center justify-center rounded-md text-[var(--text-muted)] opacity-60 transition-all hover:bg-[var(--bg-elevated)] hover:text-[var(--text-primary)] hover:opacity-100"
+      >
+        {copied ? (
+          <Check className="h-3.5 w-3.5 text-[var(--success)]" />
+        ) : (
+          <Copy className="h-3.5 w-3.5" />
+        )}
+      </button>
+    </div>
+  );
+}
+
+const SUBJECT_NAME_FALLBACKS = {
+  'PH-101': 'Engineering Physics',
+  'ES-2305': 'Basic Electrical & Electronics',
+  'CS-101': 'Programming in C++ / Python',
+  'MA-101': 'Calculus & Linear Algebra',
+};
+
+function SubjectSwitchBanner({ suggestedCode, subjectName, onSwitch }) {
+  return (
+    <div className="mt-4 flex flex-wrap items-center justify-between gap-2.5 rounded-xl border border-[var(--accent)]/30 bg-[var(--accent-soft)] px-3.5 py-2.5">
+      <p className="text-[12.5px] leading-snug text-[var(--text-primary)]">
+        This looks like <span className="font-mono font-medium">{suggestedCode}</span> ({subjectName}
+        ). Switch subject for PEC syllabus &amp; PYQs?
       </p>
+      <button
+        type="button"
+        onClick={onSwitch}
+        className="inline-flex shrink-0 items-center gap-1 rounded-lg bg-[var(--accent)] px-3 py-1.5 text-[12px] font-medium text-white transition-colors hover:bg-[var(--accent-hover)]"
+      >
+        Switch to {suggestedCode} →
+      </button>
+    </div>
+  );
+}
+
+/* -------------------- Sub-Card: Borderless Conversational AI Flow -------------------- */
+function ChatReplyBubble({
+  text,
+  mode = 'local',
+  inUploadedSources = true,
+  sources = [],
+  switchPrompt = null,
+  animate = false,
+  onStreamComplete,
+}) {
+  const { displayedText, isStreaming, finishNow } = useStreamedText(text, animate, onStreamComplete);
+  const [copied, setCopied] = useState(false);
+  const copyTimerRef = useRef(null);
+
+  useEffect(() => {
+    return () => {
+      if (copyTimerRef.current) clearTimeout(copyTimerRef.current);
+    };
+  }, []);
+
+  async function handleCopy() {
+    try {
+      await navigator.clipboard.writeText(text || '');
+    } catch {
+      // Ignore clipboard restriction
+    }
+    setCopied(true);
+    if (copyTimerRef.current) clearTimeout(copyTimerRef.current);
+    copyTimerRef.current = setTimeout(() => setCopied(false), 1500);
+  }
+
+  return (
+    <article className="animate-fade-up flex max-w-[74ch] items-start gap-3.5 py-1">
+      <div className="mt-1 shrink-0">
+        <SaarthiLogo size="xs" iconOnly />
+      </div>
+
+      <div className="min-w-0 flex-1">
+        {inUploadedSources === false && (
+          <div className="mb-2.5 inline-block rounded-lg border border-[var(--warning)]/30 bg-[var(--warning)]/10 px-3 py-1 text-[12px] text-[var(--warning)]">
+            Not in your syllabus / uploaded files — answered via Gemini AI
+          </div>
+        )}
+
+        <div
+          onClick={isStreaming ? finishNow : undefined}
+          title={isStreaming ? 'Click to show full reply' : undefined}
+          className={`whitespace-pre-line font-sans text-[15.5px] leading-[1.72] tracking-[-0.01em] text-[var(--text-primary)] ${
+            isStreaming ? 'cursor-pointer' : ''
+          }`}
+        >
+          {displayedText}
+          {isStreaming && <StreamCursor />}
+        </div>
+
+        {!isStreaming && (
+          <div className="animate-fade-up mt-2.5 flex flex-wrap items-center gap-2">
+            <button
+              type="button"
+              onClick={handleCopy}
+              title={copied ? 'Copied' : 'Copy reply'}
+              aria-label={copied ? 'Copied' : 'Copy reply'}
+              className="inline-flex h-7 items-center gap-1 rounded-md px-1.5 text-[11.5px] text-[var(--text-muted)] transition-colors hover:bg-[var(--bg-elevated)] hover:text-[var(--text-primary)]"
+            >
+              {copied ? (
+                <>
+                  <Check className="h-3.5 w-3.5 text-[var(--success)]" />
+                  <span className="text-[var(--success)]">Copied</span>
+                </>
+              ) : (
+                <Copy className="h-3.5 w-3.5" />
+              )}
+            </button>
+
+            {Array.isArray(sources) &&
+              sources.map((src) => (
+                <span
+                  key={src}
+                  className="inline-flex items-center gap-1 rounded-full border border-[var(--border-subtle)] bg-[var(--bg-elevated)]/70 px-2 py-0.5 font-mono text-[10px] text-[var(--text-muted)]"
+                >
+                  <FileText className="h-2.5 w-2.5" />
+                  {src}
+                </span>
+              ))}
+
+            {mode !== 'live' && (
+              <span className="text-[11px] text-[var(--text-muted)]">Offline preview</span>
+            )}
+          </div>
+        )}
+
+        {!isStreaming && switchPrompt && <SubjectSwitchBanner {...switchPrompt} />}
+      </div>
     </article>
   );
 }
 
-/* -------------------- Sub-Card: Explanation -------------------- */
-function ExplanationCard({ data, subjectCode, mode = 'local' }) {
+/* -------------------- Sub-Card: Refined Editorial Explanation -------------------- */
+function ExplanationCard({
+  data,
+  subjectCode,
+  mode = 'local',
+  switchPrompt = null,
+  animate = false,
+  onStreamComplete,
+}) {
+  const { displayedText: streamedSummary, isStreaming, finishNow } = useStreamedText(
+    data.summary || '',
+    animate,
+    onStreamComplete
+  );
+  const [copied, setCopied] = useState(false);
+  const copyTimerRef = useRef(null);
+
+  useEffect(() => {
+    return () => {
+      if (copyTimerRef.current) clearTimeout(copyTimerRef.current);
+    };
+  }, []);
+
+  async function handleCopyCard() {
+    const text = [
+      data.title,
+      '',
+      data.summary,
+      '',
+      ...(data.sections || []).flatMap((s) => [
+        s.heading,
+        s.body,
+        s.formula ? `Formula: ${s.formula}` : '',
+        s.citation ? `Source: ${s.citation}` : '',
+        '',
+      ]),
+      data.examTip ? `Exam Tip: ${data.examTip}` : '',
+    ]
+      .filter((line, i, arr) => !(line === '' && arr[i - 1] === ''))
+      .join('\n')
+      .trim();
+
+    try {
+      await navigator.clipboard.writeText(text);
+    } catch {
+      // Ignore clipboard restriction
+    }
+    setCopied(true);
+    if (copyTimerRef.current) clearTimeout(copyTimerRef.current);
+    copyTimerRef.current = setTimeout(() => setCopied(false), 1500);
+  }
+
   return (
-    <article className="rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-card)] p-5 sm:p-7">
+    <article className="animate-fade-up rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-card)] p-5 sm:p-7">
       <div className="flex flex-wrap items-center justify-between gap-2">
-        <div className="flex items-center gap-2">
-          <span className="h-1.5 w-1.5 rounded-full bg-[var(--accent)]" />
-          <span className="font-mono text-[11px] font-medium uppercase tracking-wider text-[var(--accent)]">
-            PEC-SAARTHI • {subjectCode}
+        <div className="flex items-center gap-2.5">
+          <SaarthiLogo size="xs" iconOnly />
+          <span className="font-mono text-[11.5px] font-medium text-[var(--text-muted)]">
+            {subjectCode}
           </span>
+          {mode !== 'live' && (
+            <span className="text-[11px] text-[var(--text-muted)]">• Offline preview</span>
+          )}
         </div>
-        <ModeBadge mode={mode} />
+        <button
+          type="button"
+          onClick={handleCopyCard}
+          title={copied ? 'Copied' : 'Copy explanation'}
+          aria-label={copied ? 'Copied' : 'Copy explanation'}
+          className="inline-flex h-7 items-center gap-1 rounded-md px-2 text-[11.5px] text-[var(--text-muted)] transition-colors hover:bg-[var(--bg-elevated)] hover:text-[var(--text-primary)]"
+        >
+          {copied ? (
+            <>
+              <Check className="h-3.5 w-3.5 text-[var(--success)]" />
+              <span className="text-[var(--success)]">Copied</span>
+            </>
+          ) : (
+            <Copy className="h-3.5 w-3.5" />
+          )}
+        </button>
       </div>
 
       {data.inUploadedSources === false && (
-        <div className="mt-3 rounded-lg border border-[var(--warning)]/30 bg-[var(--warning)]/10 px-3 py-1.5 text-[12px] text-[var(--warning)]">
+        <div className="mt-3 inline-block rounded-lg border border-[var(--warning)]/30 bg-[var(--warning)]/10 px-3 py-1.5 text-[12px] text-[var(--warning)]">
           Not in your syllabus / uploaded files — answered via Gemini AI
         </div>
       )}
 
-      <h2 className="mt-2.5 font-serif text-[23px] font-semibold leading-snug tracking-tight text-[var(--text-primary)] sm:text-[26px]">
+      <h2 className="mt-3 font-serif text-[21px] font-medium leading-[1.3] tracking-[-0.015em] text-[var(--text-primary)]">
         {data.title}
       </h2>
-      <p className="mt-2 text-[14px] leading-relaxed text-[var(--text-secondary)]">
-        {data.summary}
+
+      <p
+        onClick={isStreaming ? finishNow : undefined}
+        title={isStreaming ? 'Click to show full explanation' : undefined}
+        className={`mt-2 font-sans text-[15px] leading-[1.7] text-[var(--text-secondary)] ${
+          isStreaming ? 'cursor-pointer' : ''
+        }`}
+      >
+        {streamedSummary}
+        {isStreaming && <StreamCursor />}
       </p>
 
-      <div className="mt-6 space-y-4">
-        {data.sections.map((sec, idx) => (
-          <div
-            key={idx}
-            className="rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-elevated)]/65 p-4"
-          >
-            <div className="flex flex-wrap items-start justify-between gap-2">
-              <h3 className="font-serif text-[16.5px] font-medium text-[var(--text-primary)]">
-                {sec.heading}
-              </h3>
-              {sec.citation && (
-                <span className="inline-flex shrink-0 items-center gap-1 rounded-full border border-[var(--border-subtle)] bg-[var(--bg-card)] px-2.5 py-0.5 font-mono text-[10.5px] text-[var(--text-secondary)]">
-                  <FileText className="h-2.5 w-2.5 text-[var(--accent)]" />
-                  {sec.citation}
-                </span>
-              )}
-            </div>
-            <p className="mt-1.5 text-[13.5px] leading-relaxed text-[var(--text-secondary)]">
-              {sec.body}
-            </p>
-            {sec.formula && (
-              <div className="mt-3 overflow-x-auto rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-card)] px-3.5 py-2.5 font-mono text-[12.5px] font-medium text-[var(--text-primary)]">
-                {sec.formula}
+      {!isStreaming && (
+        <div className="animate-fade-up">
+          <div className="mt-5 space-y-4">
+            {data.sections.map((sec, idx) => (
+              <div
+                key={idx}
+                className="rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-elevated)]/65 p-4"
+              >
+                <div className="flex flex-wrap items-start justify-between gap-2">
+                  <h3 className="font-serif text-[16.5px] font-medium text-[var(--text-primary)]">
+                    {sec.heading}
+                  </h3>
+                  {sec.citation && (
+                    <span className="inline-flex shrink-0 items-center gap-1 rounded-full border border-[var(--border-subtle)] bg-[var(--bg-card)] px-2.5 py-0.5 font-mono text-[10.5px] text-[var(--text-secondary)]">
+                      <FileText className="h-2.5 w-2.5 text-[var(--accent)]" />
+                      {sec.citation}
+                    </span>
+                  )}
+                </div>
+                <p className="mt-1.5 whitespace-pre-line font-sans text-[15px] leading-[1.7] text-[var(--text-secondary)]">
+                  {sec.body}
+                </p>
+                {sec.formula && <FormulaBox formula={sec.formula} />}
               </div>
-            )}
+            ))}
           </div>
-        ))}
-      </div>
 
-      {data.examTip && (
-        <div className="mt-5 flex items-start gap-2.5 rounded-xl border border-[var(--warning)]/30 bg-[var(--warning)]/8 p-4">
-          <Lightbulb className="mt-0.5 h-4 w-4 shrink-0 text-[var(--warning)]" />
-          <div className="text-[13px] leading-relaxed text-[var(--text-primary)]">
-            <span className="font-semibold text-[var(--warning)]">Exam Tip: </span>
-            {data.examTip}
-          </div>
+          {data.examTip && (
+            <div className="mt-5 flex items-start gap-2.5 rounded-xl border border-[var(--warning)]/30 bg-[var(--warning)]/8 p-4">
+              <Lightbulb className="mt-0.5 h-4 w-4 shrink-0 text-[var(--warning)]" />
+              <div className="font-sans text-[14px] leading-[1.65] text-[var(--text-primary)]">
+                <span className="font-semibold text-[var(--warning)]">Exam Tip: </span>
+                {data.examTip}
+              </div>
+            </div>
+          )}
+
+          {Array.isArray(data.sourcesUsed) && data.sourcesUsed.length > 0 && (
+            <div className="mt-4 flex flex-wrap items-center gap-1.5">
+              {data.sourcesUsed.map((src) => (
+                <span
+                  key={src}
+                  className="inline-flex items-center gap-1 rounded-full border border-[var(--border-subtle)] bg-[var(--bg-elevated)]/70 px-2 py-0.5 font-mono text-[10px] text-[var(--text-muted)]"
+                >
+                  <FileText className="h-2.5 w-2.5" />
+                  {src}
+                </span>
+              ))}
+            </div>
+          )}
+
+          {switchPrompt && <SubjectSwitchBanner {...switchPrompt} />}
         </div>
       )}
     </article>
@@ -942,55 +1272,94 @@ function CheatSheetCard({ sheet, mode = 'local' }) {
 }
 
 const MAX_PERSISTED_STREAM = 24;
+const HANDLED_REQ_KEY = 'pec_saarthi_handled_study_req';
+
+const SUBJECT_STARTERS = {
+  'ES-2305': [
+    '2024 End-Term flip-flop & full adder PYQs',
+    'Compare BJT vs MOSFET',
+    'Derive Op-Amp integrator',
+    '8086 memory segmentation',
+  ],
+  'PH-101': [
+    'Derive displacement current',
+    '2024 End-Term Compton scattering PYQ',
+    '1D infinite potential well',
+    'Optical fiber acceptance angle & NA',
+  ],
+  'MA-101': [
+    '2024 End-Term Taylor & power series PYQs',
+    'Lagrange multipliers steps',
+    'Polar double integrals',
+    'Cayley-Hamilton inverse method',
+  ],
+  'CS-101': [
+    '2024 End-Term binary search PYQ',
+    'Python shallow copy vs .copy()',
+    'Tkinter pack vs grid vs place',
+    'Recursion & file handling in Python',
+  ],
+};
 
 function getChatStorageKey(code) {
   return `pec_saarthi_chat_${(code || 'PH-101').trim().toUpperCase()}`;
 }
 
-function createDefaultStream(code, topic, activeFileNames = []) {
-  const initialPack = getStudyPack(code);
-  return [
-    {
-      id: 'init-explanation',
-      kind: 'explanation',
-      subjectCode: code,
-      data: generateExplanationForQuery(code, topic || initialPack.explanation.title, activeFileNames),
-      unitLabel: initialPack.unitLabel,
-    },
-  ];
-}
-
 function sanitizeStreamForStorage(items) {
-  return (Array.isArray(items) ? items : []).slice(-MAX_PERSISTED_STREAM).map((item) => {
-    if (!item?.photo) return item;
-    const { previewUrl: _strip, ...photoMeta } = item.photo;
-    return { ...item, photo: photoMeta };
-  });
+  return (Array.isArray(items) ? items : [])
+    .filter((item) => item && item.id !== 'init-explanation')
+    .slice(-MAX_PERSISTED_STREAM)
+    .map((item) => {
+      const { isNew: _dropNew, ...rest } = item;
+      if (!rest.photo) return rest;
+      const { previewUrl: _strip, ...photoMeta } = rest.photo;
+      return { ...rest, photo: photoMeta };
+    });
 }
 
-function loadPersistedStream(code, topic, activeFileNames = []) {
+function loadPersistedStream(code) {
   try {
     const raw = window.localStorage.getItem(getChatStorageKey(code));
     if (raw) {
       const parsed = JSON.parse(raw);
-      if (Array.isArray(parsed) && parsed.length > 0) {
-        return parsed.slice(-MAX_PERSISTED_STREAM);
+      if (Array.isArray(parsed)) {
+        return parsed
+          .filter((item) => item && item.id !== 'init-explanation')
+          .slice(-MAX_PERSISTED_STREAM);
       }
     }
   } catch {
     // Fall back cleanly if localStorage is unavailable or corrupt
   }
-  return createDefaultStream(code, topic, activeFileNames);
+  return [];
 }
 
 function savePersistedStream(code, items) {
   try {
-    window.localStorage.setItem(
-      getChatStorageKey(code),
-      JSON.stringify(sanitizeStreamForStorage(items))
-    );
+    const cleaned = sanitizeStreamForStorage(items);
+    if (cleaned.length === 0) {
+      window.localStorage.removeItem(getChatStorageKey(code));
+      return;
+    }
+    window.localStorage.setItem(getChatStorageKey(code), JSON.stringify(cleaned));
   } catch {
     // Ignore storage quota or privacy-mode errors
+  }
+}
+
+function getLastHandledRequestId() {
+  try {
+    return window.sessionStorage.getItem(HANDLED_REQ_KEY) || '';
+  } catch {
+    return '';
+  }
+}
+
+function markHandledRequestId(reqId) {
+  try {
+    window.sessionStorage.setItem(HANDLED_REQ_KEY, String(reqId));
+  } catch {
+    // Ignore sessionStorage errors
   }
 }
 
@@ -1007,6 +1376,7 @@ export default function AIStudyRoom() {
     boostCgpa,
   } = useApp();
 
+  const activeSubjectCode = (activeStudyContext.subjectCode || 'PH-101').trim().toUpperCase();
   const [prompt, setPrompt] = useState('');
   const [sourcesOpen, setSourcesOpen] = useState(false);
   const [attachMenuOpen, setAttachMenuOpen] = useState(false);
@@ -1015,14 +1385,14 @@ export default function AIStudyRoom() {
   const [composerHint, setComposerHint] = useState('');
   const [isListening, setIsListening] = useState(false);
   const [thinking, setThinking] = useState(false);
-  const [stream, setStream] = useState(() => {
-    const code = activeStudyContext.subjectCode || 'PH-101';
-    const activeNames = personalFiles.filter((f) => f.active).map((f) => f.name);
-    return loadPersistedStream(code, activeStudyContext.topic, activeNames);
-  });
+  const [backendDocs, setBackendDocs] = useState(null);
+  const [stream, setStream] = useState(() => loadPersistedStream(activeSubjectCode));
 
-  const streamSubjectRef = useRef(activeStudyContext.subjectCode || 'PH-101');
-  const lastContextRef = useRef(`${activeStudyContext.subjectCode}::${activeStudyContext.topic}`);
+  const streamRef = useRef(stream);
+  streamRef.current = stream;
+  const animatedIdsRef = useRef(new Set());
+  const streamSubjectRef = useRef(activeSubjectCode);
+  const handledReqRef = useRef(getLastHandledRequestId());
   const sourcesRef = useRef(null);
   const attachMenuRef = useRef(null);
   const photoInputRef = useRef(null);
@@ -1031,13 +1401,33 @@ export default function AIStudyRoom() {
   const voiceBaseTextRef = useRef('');
   const hintTimerRef = useRef(null);
   const endRef = useRef(null);
-  const timerRef = useRef(null);
 
-  const pack = getStudyPack(activeStudyContext.subjectCode);
+  const pack = getStudyPack(activeSubjectCode);
   const activePacks = subjects.filter((s) => s.pecPackActive);
   const activeFiles = personalFiles.filter((f) => f.active);
-  const activeSourceCount =
-    activePacks.reduce((sum, s) => sum + (s.pdfCount || 0), 0) + activeFiles.length;
+  const activeBackendOfficialDocs = Array.isArray(backendDocs)
+    ? backendDocs.filter((d) => d.sourceType === 'pec_official' && d.active)
+    : [];
+  const starterPrompts = SUBJECT_STARTERS[activeSubjectCode] || SUBJECT_STARTERS['PH-101'];
+  const sourcePillLabel = Array.isArray(backendDocs)
+    ? `${activeBackendOfficialDocs.length} PEC Official + ${activeFiles.length} upload${activeFiles.length === 1 ? '' : 's'}`
+    : `PEC Official Corpus + ${activeFiles.length} upload${activeFiles.length === 1 ? '' : 's'}`;
+
+  useEffect(() => {
+    let active = true;
+    fetchDocuments()
+      .then((docs) => {
+        if (active && Array.isArray(docs)) {
+          setBackendDocs(docs);
+        }
+      })
+      .catch(() => {
+        if (active) setBackendDocs(null);
+      });
+    return () => {
+      active = false;
+    };
+  }, [personalFiles.length, activeFiles.length]);
 
   useEffect(() => {
     if (!sourcesOpen) return;
@@ -1070,7 +1460,6 @@ export default function AIStudyRoom() {
 
   useEffect(() => {
     return () => {
-      if (timerRef.current) clearTimeout(timerRef.current);
       if (hintTimerRef.current) clearTimeout(hintTimerRef.current);
       if (recognitionRef.current) {
         try {
@@ -1091,44 +1480,7 @@ export default function AIStudyRoom() {
   }, [stream]);
 
   useEffect(() => {
-    const key = `${activeStudyContext.subjectCode}::${activeStudyContext.topic}`;
-    if (key === lastContextRef.current) return;
-    lastContextRef.current = key;
-
-    const code = activeStudyContext.subjectCode || 'PH-101';
-    const activeNames = personalFiles.filter((f) => f.active).map((f) => f.name);
-    const nextTopic = activeStudyContext.topic;
-
-    if (timerRef.current) clearTimeout(timerRef.current);
-
-    if (code !== streamSubjectRef.current) {
-      streamSubjectRef.current = code;
-      setThinking(false);
-      setStream(loadPersistedStream(code, nextTopic, activeNames));
-      return;
-    }
-
-    setStream((prev) => [
-      ...prev,
-      { id: `u-${Date.now()}`, kind: 'user', text: `${code}: ${nextTopic}` },
-    ]);
-    setThinking(true);
-    timerRef.current = setTimeout(() => {
-      setStream((prev) => [
-        ...prev,
-        {
-          id: `e-${Date.now()}`,
-          kind: 'explanation',
-          subjectCode: code,
-          data: generateExplanationForQuery(code, nextTopic, activeNames),
-        },
-      ]);
-      setThinking(false);
-    }, 380);
-  }, [activeStudyContext.subjectCode, activeStudyContext.topic, personalFiles]);
-
-  useEffect(() => {
-    if (stream.length > 1 || thinking) {
+    if (stream.length > 0 || thinking) {
       endRef.current?.scrollIntoView({ behavior: 'smooth', block: 'end' });
     }
   }, [stream.length, thinking]);
@@ -1136,20 +1488,18 @@ export default function AIStudyRoom() {
   function handleSubjectChange(e) {
     const nextCode = e.target.value;
     const nextPack = getStudyPack(nextCode);
-    openStudyTopic(nextCode, nextPack.explanation.title);
+    openStudyTopic(nextCode, nextPack.explanation.title, { autoSend: false });
   }
 
   function handleClearChat() {
-    const code = activeStudyContext.subjectCode || 'PH-101';
     try {
-      window.localStorage.removeItem(getChatStorageKey(code));
+      window.localStorage.removeItem(getChatStorageKey(activeSubjectCode));
     } catch {
       // Ignore storage removal errors
     }
-    if (timerRef.current) clearTimeout(timerRef.current);
     setThinking(false);
-    const activeNames = personalFiles.filter((f) => f.active).map((f) => f.name);
-    setStream(createDefaultStream(code, activeStudyContext.topic, activeNames));
+    streamRef.current = [];
+    setStream([]);
   }
 
   function showComposerHint(msg) {
@@ -1267,46 +1617,57 @@ export default function AIStudyRoom() {
     setComposerHint('');
   }
 
-  async function appendExplanation(text, options = {}) {
-    const { photo = null, file = null } = options;
-    const trimmed =
-      (text || '').trim() ||
-      (photo ? 'Solve this uploaded question step-by-step' : '') ||
-      (file ? `Summarize key exam points from ${file.name}` : '');
-    if (!trimmed) return;
+  const appendExplanation = useCallback(
+    async (text, options = {}) => {
+      const {
+        photo = null,
+        file = null,
+        subjectCodeOverride = null,
+        baseStream = null,
+      } = options;
+      const trimmed =
+        (text || '').trim() ||
+        (photo ? 'Solve this uploaded question step-by-step' : '') ||
+        (file ? `Summarize key exam points from ${file.name}` : '');
+      if (!trimmed) return;
 
-    const code = activeStudyContext.subjectCode || 'PH-101';
-    const activeNames = [
-      ...(file ? [file.name] : []),
-      ...activeFiles.map((f) => f.name).filter((n) => n !== file?.name),
-    ];
+      const code = (subjectCodeOverride || activeSubjectCode || 'PH-101').trim().toUpperCase();
+      const activeNames = [
+        ...(file ? [file.name] : []),
+        ...activeFiles.map((f) => f.name).filter((n) => n !== file?.name),
+      ];
 
-    // Compact last 12 turns (6 full exchanges) so Gemini retains active session memory
-    const recentHistory = stream
-      .filter((item) => item.kind === 'user' || item.kind === 'chat' || item.kind === 'explanation')
-      .slice(-12)
-      .map((item) => {
-        if (item.kind === 'user') return { role: 'user', content: item.text || '' };
-        if (item.kind === 'chat') return { role: 'assistant', content: item.text || '' };
-        const headings = Array.isArray(item.data?.sections)
-          ? item.data.sections.map((s) => s?.heading).filter(Boolean).join(', ')
-          : '';
-        return {
-          role: 'assistant',
-          content: [
-            item.data?.title ? `${item.data.title}:` : '',
-            item.data?.summary || '',
-            headings ? `Sections: ${headings}` : '',
-          ]
-            .filter(Boolean)
-            .join(' ')
-            .trim(),
-        };
-      });
+      // Include only real user turns and live Gemini replies in conversation memory
+      const historySource = Array.isArray(baseStream) ? baseStream : streamRef.current;
+      const recentHistory = historySource
+        .filter(
+          (item) =>
+            item &&
+            item.id !== 'init-explanation' &&
+            (item.kind === 'user' ||
+              ((item.kind === 'chat' || item.kind === 'explanation') && item.mode === 'live'))
+        )
+        .slice(-12)
+        .map((item) => {
+          if (item.kind === 'user') return { role: 'user', content: item.text || '' };
+          if (item.kind === 'chat') return { role: 'assistant', content: item.text || '' };
+          const headings = Array.isArray(item.data?.sections)
+            ? item.data.sections.map((s) => s?.heading).filter(Boolean).join(', ')
+            : '';
+          return {
+            role: 'assistant',
+            content: [
+              item.data?.title ? `${item.data.title}:` : '',
+              item.data?.summary || '',
+              headings ? `Sections: ${headings}` : '',
+            ]
+              .filter(Boolean)
+              .join(' ')
+              .trim(),
+          };
+        });
 
-    setStream((prev) => [
-      ...prev,
-      {
+      const userItem = {
         id: `u-${Date.now()}`,
         kind: 'user',
         text: trimmed,
@@ -1314,112 +1675,163 @@ export default function AIStudyRoom() {
           ? { name: photo.name, size: photo.size, previewUrl: photo.previewUrl }
           : null,
         file: file ? { name: file.name, subjectCode: file.subjectCode, size: file.size } : null,
-      },
-    ]);
-    setPrompt('');
-    setAttachedPhoto(null);
-    setAttachedFile(null);
-    if (isListening) stopVoiceListening();
-    setThinking(true);
+      };
 
-    try {
-      const res = await aiExplain({
-        subjectCode: code,
-        topic: activeStudyContext.topic || '',
-        query: trimmed,
-        imageFile: photo?.file || null,
-        history: recentHistory,
-      });
+      const nextBase = Array.isArray(baseStream) ? [...baseStream, userItem] : [...streamRef.current, userItem];
+      streamRef.current = nextBase;
+      setStream(nextBase);
+      setPrompt('');
+      setAttachedPhoto(null);
+      setAttachedFile(null);
+      if (isListening) stopVoiceListening();
+      setThinking(true);
 
-      if (
-        res &&
-        !photo &&
-        (res.responseType === 'chat' || (res.replyText && (!Array.isArray(res.sections) || res.sections.length === 0)))
-      ) {
-        setStream((prev) => [
-          ...prev,
-          {
+      try {
+        const res = await aiExplain({
+          subjectCode: code,
+          topic: trimmed,
+          query: trimmed,
+          imageFile: photo?.file || null,
+          history: recentHistory,
+        });
+
+        if (
+          res &&
+          !photo &&
+          (res.responseType === 'chat' || (res.replyText && (!Array.isArray(res.sections) || res.sections.length === 0)))
+        ) {
+          const isLive = res.mode === 'live';
+          const replyItem = {
             id: `chat-${Date.now()}`,
             kind: 'chat',
             text: res.replyText || res.summary || 'How can I help with your study session?',
             inUploadedSources: res.inUploadedSources !== false,
-            mode: res.mode === 'live' ? 'live' : 'local',
-          },
-        ]);
-        setThinking(false);
-        return;
-      }
+            sourcesUsed: Array.isArray(res.sourcesUsed) ? res.sourcesUsed : [],
+            suggestedSubjectCode: res.suggestedSubjectCode || '',
+            originQuery: trimmed,
+            mode: isLive ? 'live' : 'local',
+            isNew: isLive,
+          };
+          setStream((prev) => {
+            const next = [...prev, replyItem];
+            streamRef.current = next;
+            return next;
+          });
+          setThinking(false);
+          return;
+        }
 
-      if (res && Array.isArray(res.sections) && res.sections.length > 0) {
-        setStream((prev) => [
-          ...prev,
-          {
+        if (res && Array.isArray(res.sections) && res.sections.length > 0) {
+          const isLive = res.mode === 'live';
+          const expItem = {
             id: `e-${Date.now()}`,
             kind: 'explanation',
             subjectCode: code,
             data: res,
-            mode: res.mode === 'live' ? 'live' : 'local',
-          },
-        ]);
-        setThinking(false);
-        return;
-      }
-      throw new Error('Empty AI explanation');
-    } catch {
-      // Seamless local fallback if backend is offline or unreachable
-      const isGreeting =
-        !photo &&
-        /^\s*(hi+|hello+|hey+|helo+|hola|namaste|sup|yo+|thanks?|thank you|ok+|cool|nice|who are you|what should i study|help me plan)\s*[!?.]*\s*$/i.test(
-          trimmed
-        );
+            suggestedSubjectCode: res.suggestedSubjectCode || '',
+            originQuery: trimmed,
+            mode: isLive ? 'live' : 'local',
+            isNew: isLive,
+          };
+          setStream((prev) => {
+            const next = [...prev, expItem];
+            streamRef.current = next;
+            return next;
+          });
+          setThinking(false);
+          return;
+        }
+        throw new Error('Empty AI explanation');
+      } catch {
+        // Seamless local fallback if backend is offline or unreachable
+        const isGreeting =
+          !photo &&
+          /^\s*(hi+|hello+|hey+|helo+|hola|namaste|sup|yo+|thanks?|thank you|ok+|cool|nice|who are you|what should i study|help me plan)\s*[!?.]*\s*$/i.test(
+            trimmed
+          );
 
-      if (isGreeting) {
-        setStream((prev) => [
-          ...prev,
-          {
+        if (isGreeting) {
+          const greetItem = {
             id: `chat-${Date.now()}`,
             kind: 'chat',
             text: `Hey! I'm ready to help with ${code}. Ask me to explain any topic, derive an equation, solve a numerical, or drop a photo of a question — or use the quick buttons below for PYQs, a 5-Q quiz, flashcards, or a cheat sheet.`,
             mode: 'local',
-          },
-        ]);
-        setThinking(false);
-        return;
-      }
+          };
+          setStream((prev) => {
+            const next = [...prev, greetItem];
+            streamRef.current = next;
+            return next;
+          });
+          setThinking(false);
+          return;
+        }
 
-      const baseExplanation = generateExplanationForQuery(code, trimmed, activeNames);
-      const responseData = photo
-        ? {
-            ...baseExplanation,
-            title: `Photo Doubt Solution: ${photo.name}`,
-            summary: `Analyzed uploaded image "${photo.name}" (${photo.size}) against your ${code} PEC syllabus pack. ${baseExplanation.summary}`,
-            sections: [
-              {
-                heading: '1. Uploaded Image Received',
-                body: `Question prompt: "${trimmed}". Start the FastAPI backend with GEMINI_API_KEY for live Gemini Vision solving.`,
-                citation: `${photo.name} • Image`,
-              },
-              ...baseExplanation.sections.map((sec, idx) => ({
-                ...sec,
-                heading: sec.heading.replace(/^\d+\.\s*/, `${idx + 2}. `),
-              })),
-            ],
-          }
-        : baseExplanation;
+        const baseExplanation = generateExplanationForQuery(code, trimmed, activeNames);
+        const responseData = photo
+          ? {
+              ...baseExplanation,
+              title: `Photo Doubt Solution: ${photo.name}`,
+              summary: `Analyzed uploaded image "${photo.name}" (${photo.size}) against your ${code} PEC syllabus pack. ${baseExplanation.summary}`,
+              sections: [
+                {
+                  heading: '1. Uploaded Image Received',
+                  body: `Question prompt: "${trimmed}". Start the FastAPI backend with GEMINI_API_KEY for live Gemini Vision solving.`,
+                  citation: `${photo.name} • Image`,
+                },
+                ...baseExplanation.sections.map((sec, idx) => ({
+                  ...sec,
+                  heading: sec.heading.replace(/^\d+\.\s*/, `${idx + 2}. `),
+                })),
+              ],
+            }
+          : baseExplanation;
 
-      setStream((prev) => [
-        ...prev,
-        {
+        const fallbackItem = {
           id: `e-${Date.now()}`,
           kind: 'explanation',
           subjectCode: code,
           data: responseData,
           mode: 'local',
-        },
-      ]);
+        };
+        setStream((prev) => {
+          const next = [...prev, fallbackItem];
+          streamRef.current = next;
+          return next;
+        });
+        setThinking(false);
+      }
+    },
+    [activeSubjectCode, activeFiles, isListening]
+  );
+
+  // Sync subject changes cleanly and auto-send live when launched with a fresh requestId
+  // (e.g., Dashboard Quick Ask, PYQ Bank "Solve with AI", Exam Radar "Solve in AI Room")
+  useEffect(() => {
+    let workingStream = streamRef.current;
+
+    if (activeSubjectCode !== streamSubjectRef.current) {
+      streamSubjectRef.current = activeSubjectCode;
+      workingStream = loadPersistedStream(activeSubjectCode);
+      streamRef.current = workingStream;
       setThinking(false);
+      setStream(workingStream);
     }
-  }
+
+    const reqId = activeStudyContext.requestId;
+    if (
+      reqId &&
+      activeStudyContext.autoSend &&
+      activeStudyContext.topic &&
+      String(reqId) !== handledReqRef.current
+    ) {
+      handledReqRef.current = String(reqId);
+      markHandledRequestId(reqId);
+      appendExplanation(activeStudyContext.topic, {
+        subjectCodeOverride: activeSubjectCode,
+        baseStream: workingStream,
+      });
+    }
+  }, [activeSubjectCode, activeStudyContext.topic, activeStudyContext.requestId, activeStudyContext.autoSend, appendExplanation]);
 
   function handleSubmit(e) {
     e.preventDefault();
@@ -1580,15 +1992,17 @@ export default function AIStudyRoom() {
 
         {/* Right Controls: Clear Chat + Source Transparency Pill */}
         <div className="flex flex-wrap items-center gap-2">
-          <button
-            type="button"
-            onClick={handleClearChat}
-            title="Clear chat history for this subject"
-            className="inline-flex items-center gap-1 rounded-full border border-[var(--border-subtle)] bg-[var(--bg-card)] px-2.5 py-1.5 text-[11.5px] font-medium text-[var(--text-muted)] transition-colors hover:border-[var(--border-strong)] hover:text-[var(--text-primary)]"
-          >
-            <Trash2 className="h-3 w-3" />
-            <span>Clear Chat</span>
-          </button>
+          {stream.length > 0 && (
+            <button
+              type="button"
+              onClick={handleClearChat}
+              title="Clear chat history for this subject"
+              className="inline-flex items-center gap-1 rounded-full border border-[var(--border-subtle)] bg-[var(--bg-card)] px-2.5 py-1.5 text-[11.5px] font-medium text-[var(--text-muted)] transition-colors hover:border-[var(--border-strong)] hover:text-[var(--text-primary)]"
+            >
+              <Trash2 className="h-3 w-3" />
+              <span>Clear Chat</span>
+            </button>
+          )}
 
           {/* Source Transparency Pill + Popover */}
           <div className="relative" ref={sourcesRef}>
@@ -1602,10 +2016,7 @@ export default function AIStudyRoom() {
             }`}
           >
             <Database className="h-3 w-3 text-[var(--accent)]" />
-            <span>
-              Using <strong className="font-mono text-[var(--text-primary)]">{activeSourceCount}</strong>{' '}
-              sources: PEC Official + Your Notes
-            </span>
+            <span>{sourcePillLabel}</span>
             <ChevronDown
               className={`h-3 w-3 text-[var(--text-muted)] transition-transform ${
                 sourcesOpen ? 'rotate-180' : ''
@@ -1620,28 +2031,45 @@ export default function AIStudyRoom() {
                   Active Grounding Sources
                 </p>
                 <p className="text-[11px] text-[var(--text-muted)]">
-                  Responses cite only enabled PEC packs &amp; notes.
+                  Responses cite only enabled PEC corpus docs &amp; uploads.
                 </p>
               </div>
               <div className="max-h-60 space-y-2 overflow-y-auto p-3">
                 <div>
                   <p className="mb-1 text-[10px] font-semibold uppercase tracking-wider text-[var(--warning)]">
-                    PEC Official Packs ({activePacks.length})
+                    PEC Official Corpus (
+                    {Array.isArray(backendDocs) ? activeBackendOfficialDocs.length : activePacks.length}
+                    )
                   </p>
                   <div className="space-y-1">
-                    {activePacks.map((s) => (
-                      <div
-                        key={s.code}
-                        className="flex items-center justify-between rounded-lg bg-[var(--bg-elevated)] px-2.5 py-1.5 text-[11.5px]"
-                      >
-                        <span className="truncate text-[var(--text-primary)]">
-                          <span className="font-mono font-medium">{s.code}</span> • {s.name}
-                        </span>
-                        <span className="shrink-0 font-mono text-[var(--text-muted)]">
-                          {s.pdfCount} PDFs
-                        </span>
-                      </div>
-                    ))}
+                    {Array.isArray(backendDocs)
+                      ? activeBackendOfficialDocs.map((d) => (
+                          <div
+                            key={d.id}
+                            className="flex items-center justify-between gap-2 rounded-lg bg-[var(--bg-elevated)] px-2.5 py-1.5 text-[11.5px]"
+                          >
+                            <span className="truncate text-[var(--text-primary)]">
+                              <span className="font-mono font-medium">{d.subjectCode}</span> •{' '}
+                              {d.name}
+                            </span>
+                            <span className="shrink-0 font-mono text-[var(--text-muted)]">
+                              {d.pages}p
+                            </span>
+                          </div>
+                        ))
+                      : activePacks.map((s) => (
+                          <div
+                            key={s.code}
+                            className="flex items-center justify-between rounded-lg bg-[var(--bg-elevated)] px-2.5 py-1.5 text-[11.5px]"
+                          >
+                            <span className="truncate text-[var(--text-primary)]">
+                              <span className="font-mono font-medium">{s.code}</span> • {s.name}
+                            </span>
+                            <span className="shrink-0 font-mono text-[var(--success)]">
+                              Active
+                            </span>
+                          </div>
+                        ))}
                   </div>
                 </div>
 
@@ -1692,11 +2120,39 @@ export default function AIStudyRoom() {
 
       {/* Main Scrollable Study Stream */}
       <div className="flex-1 space-y-5 pb-6">
+        {stream.length === 0 && !thinking && (
+          <div className="flex min-h-[340px] flex-col items-center justify-center px-4 py-12 text-center">
+            <span className="mb-3 inline-flex items-center gap-1.5 rounded-full border border-[var(--border-subtle)] bg-[var(--bg-card)] px-3 py-1 font-mono text-[10.5px] font-medium uppercase tracking-wider text-[var(--accent)]">
+              <span className="h-1.5 w-1.5 rounded-full bg-[var(--accent)]" />
+              {activeSubjectCode} • Live Gemini Tutor
+            </span>
+            <h2 className="font-serif text-[26px] font-medium leading-snug tracking-tight text-[var(--text-primary)] sm:text-[32px]">
+              What are we mastering in{' '}
+              <span className="font-mono text-[22px] sm:text-[26px]">{activeSubjectCode}</span> today?
+            </h2>
+            <p className="mt-2 max-w-md text-[13.5px] leading-relaxed text-[var(--text-secondary)]">
+              Grounded in your PEC Chandigarh syllabus, 2024–25 PYQs, and uploaded notes.
+            </p>
+            <div className="mt-6 flex max-w-xl flex-wrap items-center justify-center gap-2">
+              {starterPrompts.map((starter) => (
+                <button
+                  key={starter}
+                  type="button"
+                  onClick={() => appendExplanation(starter)}
+                  className="rounded-full border border-[var(--border-subtle)] bg-[var(--bg-card)] px-3.5 py-2 text-[12.5px] font-medium text-[var(--text-secondary)] transition-colors hover:border-[var(--accent)]/45 hover:bg-[var(--accent-soft)] hover:text-[var(--text-primary)]"
+                >
+                  {starter}
+                </button>
+              ))}
+            </div>
+          </div>
+        )}
+
         {stream.map((item) => {
           if (item.kind === 'user') {
             return (
-              <div key={item.id} className="flex justify-end">
-                <div className="max-w-[85%] space-y-2 rounded-2xl rounded-tr-sm border border-[var(--border-strong)] bg-[var(--bg-elevated)] px-4 py-2.5 text-[13.5px] font-medium text-[var(--text-primary)]">
+              <div key={item.id} className="animate-fade-up flex justify-end">
+                <div className="max-w-[85%] space-y-2 rounded-2xl rounded-br-sm border border-[var(--border-subtle)]/70 bg-[var(--bg-elevated)] px-4 py-2.5 text-[15px] leading-[1.55] text-[var(--text-primary)]">
                   {item.photo && (
                     <div className="overflow-hidden rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-card)]">
                       {item.photo.previewUrl && (
@@ -1727,23 +2183,58 @@ export default function AIStudyRoom() {
           }
 
           if (item.kind === 'chat') {
+            const suggested = (item.suggestedSubjectCode || '').trim().toUpperCase();
+            const showSwitch = Boolean(suggested && suggested !== activeSubjectCode);
+            const switchPrompt = showSwitch
+              ? {
+                  suggestedCode: suggested,
+                  subjectName:
+                    subjects.find((s) => s.code === suggested)?.name ||
+                    SUBJECT_NAME_FALLBACKS[suggested] ||
+                    suggested,
+                  onSwitch: () =>
+                    openStudyTopic(suggested, item.originQuery || '', { autoSend: true }),
+                }
+              : null;
+            const shouldAnimate = Boolean(item.isNew && !animatedIdsRef.current.has(item.id));
             return (
               <ChatReplyBubble
                 key={item.id}
                 text={item.text}
                 inUploadedSources={item.inUploadedSources !== false}
+                sources={item.sourcesUsed || []}
                 mode={item.mode || 'local'}
+                switchPrompt={switchPrompt}
+                animate={shouldAnimate}
+                onStreamComplete={() => animatedIdsRef.current.add(item.id)}
               />
             );
           }
 
           if (item.kind === 'explanation') {
+            const suggested = (item.suggestedSubjectCode || '').trim().toUpperCase();
+            const showSwitch = Boolean(suggested && suggested !== activeSubjectCode);
+            const switchPrompt = showSwitch
+              ? {
+                  suggestedCode: suggested,
+                  subjectName:
+                    subjects.find((s) => s.code === suggested)?.name ||
+                    SUBJECT_NAME_FALLBACKS[suggested] ||
+                    suggested,
+                  onSwitch: () =>
+                    openStudyTopic(suggested, item.originQuery || '', { autoSend: true }),
+                }
+              : null;
+            const shouldAnimate = Boolean(item.isNew && !animatedIdsRef.current.has(item.id));
             return (
               <ExplanationCard
                 key={item.id}
                 data={item.data}
                 subjectCode={item.subjectCode}
                 mode={item.mode || 'local'}
+                switchPrompt={switchPrompt}
+                animate={shouldAnimate}
+                onStreamComplete={() => animatedIdsRef.current.add(item.id)}
               />
             );
           }
@@ -1785,17 +2276,17 @@ export default function AIStudyRoom() {
           return null;
         })}
 
-        {/* Brief Thinking Indicator */}
+        {/* Borderless Editorial Thinking State */}
         {thinking && (
-          <div className="rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-card)] p-5">
-            <div className="flex items-center gap-2 text-[12px] font-medium text-[var(--accent)]">
-              <Loader2 className="h-3.5 w-3.5 animate-spin" />
-              Searching PEC syllabus &amp; your notes...
+          <div className="animate-fade-up flex max-w-[74ch] items-start gap-3.5 py-1">
+            <div className="mt-0.5 shrink-0 animate-pulse">
+              <SaarthiLogo size="xs" iconOnly />
             </div>
-            <div className="mt-3 space-y-2 animate-pulse">
-              <div className="h-3 w-2/3 rounded bg-[var(--bg-elevated)]" />
-              <div className="h-2.5 w-11/12 rounded bg-[var(--bg-elevated)]" />
-              <div className="h-2.5 w-4/5 rounded bg-[var(--bg-elevated)]" />
+            <div className="min-w-0 flex-1 space-y-2.5 pt-0.5">
+              <p className="text-[13px] font-medium text-[var(--text-muted)]">Thinking...</p>
+              <div className="animate-shimmer h-3 w-2/3 rounded-md" />
+              <div className="animate-shimmer h-2.5 w-11/12 rounded-md" />
+              <div className="animate-shimmer h-2.5 w-3/4 rounded-md" />
             </div>
           </div>
         )}

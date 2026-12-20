@@ -36,18 +36,26 @@ const STEPS = [
   { id: 3, title: 'Target & Rhythm' },
 ];
 
+const READINESS_LEVELS = [
+  { label: 'Starting', value: 10 },
+  { label: 'Basics', value: 35 },
+  { label: 'Mid-Way', value: 60 },
+  { label: 'Strong', value: 85 },
+];
+
 export default function OnboardingWizard() {
   const { profile, subjects, theme, toggleTheme, completeOnboarding, loadDemoProfile } = useApp();
 
+  const isFreshUser = !profile.onboardingComplete;
   const [step, setStep] = useState(1);
-  const [name, setName] = useState(profile.name || 'Parth Sharma');
-  const [rollNo, setRollNo] = useState(profile.rollNo || '25103042');
+  const [name, setName] = useState(isFreshUser ? '' : profile.name || '');
+  const [rollNo, setRollNo] = useState(isFreshUser ? '' : profile.rollNo || '');
   const [year, setYear] = useState(profile.year || '1st Year');
   const [branch, setBranch] = useState(profile.branch || 'CSE');
 
   const initialList = subjects.length > 0 ? subjects : DEFAULT_SUBJECTS;
   const [subjectItems, setSubjectItems] = useState(
-    initialList.map((s) => ({ ...s, selected: true }))
+    initialList.map((s) => ({ ...s, readiness: 35, selected: true }))
   );
   const [customCode, setCustomCode] = useState('');
   const [customName, setCustomName] = useState('');
@@ -66,6 +74,12 @@ export default function OnboardingWizard() {
     );
   }
 
+  function setSubjectReadiness(code, readinessValue) {
+    setSubjectItems((prev) =>
+      prev.map((item) => (item.code === code ? { ...item, readiness: readinessValue } : item))
+    );
+  }
+
   function handleAddCustomSubject(e) {
     e.preventDefault();
     const trimmedName = customName.trim();
@@ -80,10 +94,13 @@ export default function OnboardingWizard() {
       {
         code,
         name: trimmedName,
-        readiness: 45,
-        currentGrade: 'B',
+        credits: 4,
+        readiness: 35,
+        quizScorePct: 0,
+        pyqCoveragePct: 0,
+        currentGrade: 'D',
         predictedGrade: 'A-',
-        cgpaImpact: 0.2,
+        cgpaImpact: 0.25,
         pecPackActive: true,
         pdfCount: 2,
         pyqYears: 3,
@@ -102,11 +119,14 @@ export default function OnboardingWizard() {
       .map(({ selected, ...rest }) => rest);
 
     completeOnboarding({
-      name: name.trim() || 'Parth Sharma',
+      name: name.trim() || 'Student',
       rollNo: rollNo.trim(),
       year,
       branch,
-      subjects: chosenSubjects.length > 0 ? chosenSubjects : DEFAULT_SUBJECTS,
+      subjects:
+        chosenSubjects.length > 0
+          ? chosenSubjects
+          : DEFAULT_SUBJECTS.map((s) => ({ ...s, readiness: 35 })),
       targetCgpa,
       currentCgpa,
       examType,
@@ -221,7 +241,7 @@ export default function OnboardingWizard() {
                     type="text"
                     value={name}
                     onChange={(e) => setName(e.target.value)}
-                    placeholder="e.g. Parth Sharma"
+                    placeholder="Enter your name"
                     className="w-full rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-3.5 py-2.5 text-[13.5px] text-[var(--text-primary)] placeholder-[var(--text-muted)] outline-none transition-colors focus:border-[var(--accent)]"
                   />
                 </div>
@@ -309,19 +329,21 @@ export default function OnboardingWizard() {
                 </span>
               </div>
 
-              <div className="max-h-64 space-y-2 overflow-y-auto pr-1">
+              <div className="max-h-72 space-y-2.5 overflow-y-auto pr-1">
                 {subjectItems.map((sub) => (
-                  <button
+                  <div
                     key={sub.code}
-                    type="button"
-                    onClick={() => toggleSubject(sub.code)}
-                    className={`flex w-full items-center justify-between gap-3 rounded-xl border p-3 text-left transition-colors ${
+                    className={`rounded-xl border p-3 transition-colors ${
                       sub.selected
                         ? 'border-[var(--border-strong)] bg-[var(--bg-elevated)]'
                         : 'border-[var(--border-subtle)] bg-[var(--bg-card)] opacity-60 hover:opacity-100'
                     }`}
                   >
-                    <div className="flex min-w-0 items-center gap-3">
+                    <button
+                      type="button"
+                      onClick={() => toggleSubject(sub.code)}
+                      className="flex w-full items-center gap-3 text-left"
+                    >
                       <span
                         className={`flex h-5 w-5 shrink-0 items-center justify-center rounded-md border transition-colors ${
                           sub.selected
@@ -331,7 +353,7 @@ export default function OnboardingWizard() {
                       >
                         {sub.selected && <Check className="h-3.5 w-3.5 stroke-[3]" />}
                       </span>
-                      <div className="min-w-0">
+                      <div className="min-w-0 flex-1">
                         <div className="flex items-center gap-2">
                           <span className="font-mono text-[12px] font-medium text-[var(--text-primary)]">
                             {sub.code}
@@ -343,11 +365,38 @@ export default function OnboardingWizard() {
                         <div className="mt-1 inline-flex items-center rounded-full border border-[var(--success)]/25 bg-[var(--success)]/10 px-2 py-0.5 text-[10.5px] font-medium text-[var(--success)]">
                           {sub.isCustom
                             ? 'Custom Subject Ready for Your PDFs'
-                            : '✓ PEC Official Notes & PYQs Ready'}
+                            : 'PEC Official Notes & PYQs Ready'}
                         </div>
                       </div>
-                    </div>
-                  </button>
+                    </button>
+
+                    {sub.selected && (
+                      <div className="mt-2.5 flex flex-wrap items-center justify-between gap-2 border-t border-[var(--border-subtle)] pt-2.5 pl-8">
+                        <span className="text-[11px] font-medium text-[var(--text-muted)]">
+                          Current prep:
+                        </span>
+                        <div className="flex flex-wrap items-center gap-1.5">
+                          {READINESS_LEVELS.map((lvl) => {
+                            const active = sub.readiness === lvl.value;
+                            return (
+                              <button
+                                key={lvl.label}
+                                type="button"
+                                onClick={() => setSubjectReadiness(sub.code, lvl.value)}
+                                className={`rounded-full border px-2.5 py-0.5 text-[11px] font-medium transition-colors ${
+                                  active
+                                    ? 'border-[var(--accent)] bg-[var(--accent-soft)] text-[var(--accent)]'
+                                    : 'border-[var(--border-subtle)] bg-[var(--bg-card)] text-[var(--text-secondary)] hover:border-[var(--border-strong)] hover:text-[var(--text-primary)]'
+                                }`}
+                              >
+                                {lvl.label}
+                              </button>
+                            );
+                          })}
+                        </div>
+                      </div>
+                    )}
+                  </div>
                 ))}
               </div>
 
