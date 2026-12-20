@@ -27,9 +27,11 @@ import {
   Printer,
   Download,
   Trash2,
+  GitBranch,
 } from 'lucide-react';
 import { useApp } from '../context/AppContext';
 import SaarthiLogo from '../components/SaarthiLogo';
+import ConceptDiagram from '../components/ConceptDiagram';
 import {
   PEC_STUDY_DATA,
   getStudyPack,
@@ -670,6 +672,8 @@ function ExplanationCard({
 
       {!isStreaming && (
         <div className="animate-fade-up">
+          {data.diagram && <ConceptDiagram diagram={data.diagram} />}
+
           <div className="mt-5 space-y-4">
             {data.sections.map((sec, idx) => (
               <div
@@ -2313,6 +2317,14 @@ export default function AIStudyRoom() {
     }
   }
 
+  function handleSpawnDiagram() {
+    if (thinking) return;
+    const topicLabel = activeStudyContext.topic || activeSubjectObj?.name || activeSubjectCode;
+    appendExplanation(
+      `Explain ${topicLabel} with a clear visual concept diagram (flowchart/cycle/hierarchy) and concise exam steps.`
+    );
+  }
+
   const handleQuizBoost = useCallback(
     (subjectCode) => {
       boostCgpa(0.15, `${subjectCode} Quiz Completed`, subjectCode);
@@ -2695,6 +2707,15 @@ export default function AIStudyRoom() {
           >
             <BookOpen className="h-3.5 w-3.5 text-[var(--warning)]" />
             Cheat Sheet
+          </button>
+
+          <button
+            type="button"
+            onClick={handleSpawnDiagram}
+            className="inline-flex items-center gap-1.5 rounded-full border border-[var(--border-subtle)] bg-[var(--bg-card)] px-3 py-1.5 text-[12px] font-medium text-[var(--text-secondary)] transition-colors hover:border-[var(--border-strong)] hover:text-[var(--text-primary)]"
+          >
+            <GitBranch className="h-3.5 w-3.5 text-[var(--accent)]" />
+            Visual Diagram
           </button>
         </div>
 

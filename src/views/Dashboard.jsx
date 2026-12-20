@@ -1,5 +1,5 @@
-import { useState } from 'react';
-import { ArrowRight, Check } from 'lucide-react';
+import { useMemo, useState } from 'react';
+import { AlertTriangle, ArrowRight, Check, ShieldCheck } from 'lucide-react';
 import { useApp } from '../context/AppContext';
 import { getDefaultSemesterForYear } from '../data/pecStudyData';
 
@@ -46,6 +46,7 @@ export default function Dashboard() {
     subjects,
     todayBlocks,
     personalFiles,
+    attendance = {},
     toggleBlock,
     openStudyTopic,
     setActiveView,
@@ -113,6 +114,36 @@ export default function Dashboard() {
         note: `Lowest readiness in your ${profile.year} ${profile.branch} stack — prioritize core derivations and numericals.`,
       };
     });
+
+  const attendanceSummary = useMemo(() => {
+    const tracked = [];
+    let totalAttended = 0;
+    let totalClasses = 0;
+    for (const sub of subjects) {
+      const rec = attendance[sub.code];
+      if (rec && rec.total > 0) {
+        const attended = Number(rec.attended || 0);
+        const total = Number(rec.total || 0);
+        const pct = (attended / total) * 100;
+        totalAttended += attended;
+        totalClasses += total;
+        tracked.push({
+          code: sub.code,
+          name: sub.name,
+          attended,
+          total,
+          pct,
+          mustAttend: pct < 75 ? Math.max(1, Math.ceil(3 * total - 4 * attended)) : 0,
+        });
+      }
+    }
+    const below75 = tracked.filter((t) => t.pct < 75).sort((a, b) => a.pct - b.pct);
+    return {
+      trackedCount: tracked.length,
+      below75,
+      overallPct: totalClasses > 0 ? (totalAttended / totalClasses) * 100 : null,
+    };
+  }, [subjects, attendance]);
 
   const quickAskPlaceholder =
     subjects.length >= 2
@@ -188,6 +219,80 @@ export default function Dashboard() {
           ))}
         </div>
       </section>
+
+      {/* 1.5 Live 75% Attendance Alert Strip */}
+      {attendanceSummary.below75.length > 0 ? (
+        <button
+          type="button"
+          onClick={() => setActiveView('daily-tracker')}
+          className="flex w-full flex-col gap-2 rounded-2xl border border-[var(--accent)]/35 bg-[var(--accent-soft)] px-4 py-3 text-left transition-colors hover:border-[var(--accent)]/60 sm:flex-row sm:items-center sm:justify-between"
+        >
+          <div className="flex min-w-0 items-center gap-2.5">
+            <AlertTriangle className="h-4 w-4 shrink-0 text-[var(--accent)]" />
+            <p className="text-[13px] text-[var(--text-primary)]">
+              <span className="font-semibold text-[var(--accent)]">75% Attendance Alert:</span>{' '}
+              <span className="font-mono text-[12px] font-semibold">
+                {attendanceSummary.below75[0].code}
+              </span>{' '}
+              is at{' '}
+              <span className="font-mono font-semibold">
+                {attendanceSummary.below75[0].pct.toFixed(0)}%
+              </span>{' '}
+              — attend next {attendanceSummary.below75[0].mustAttend}{' '}
+              {attendanceSummary.below75[0].mustAttend === 1 ? 'lecture' : 'lectures'} straight
+              {attendanceSummary.below75.length > 1 && (
+                <span className="ml-1.5 rounded-full bg-[var(--accent)]/15 px-2 py-0.5 font-mono text-[11px] font-medium text-[var(--accent)]">
+                  +{attendanceSummary.below75.length - 1} more &lt;75%
+                </span>
+              )}
+            </p>
+          </div>
+          <span className="inline-flex shrink-0 items-center gap-1 text-xs font-semibold text-[var(--accent)]">
+            Attendance Guard
+            <ArrowRight className="h-3.5 w-3.5" />
+          </span>
+        </button>
+      ) : attendanceSummary.trackedCount > 0 ? (
+        <button
+          type="button"
+          onClick={() => setActiveView('daily-tracker')}
+          className="flex w-full flex-col gap-1.5 rounded-2xl border border-[var(--success)]/30 bg-[var(--success)]/8 px-4 py-2.5 text-left transition-colors hover:border-[var(--success)]/55 sm:flex-row sm:items-center sm:justify-between"
+        >
+          <div className="flex min-w-0 items-center gap-2.5">
+            <ShieldCheck className="h-4 w-4 shrink-0 text-[var(--success)]" />
+            <p className="text-[12.5px] text-[var(--text-secondary)]">
+              <span className="font-medium text-[var(--success)]">75% Attendance Safe</span> •{' '}
+              <span className="font-mono font-semibold text-[var(--text-primary)]">
+                {attendanceSummary.overallPct?.toFixed(0)}%
+              </span>{' '}
+              overall across {attendanceSummary.trackedCount}{' '}
+              {attendanceSummary.trackedCount === 1 ? 'subject' : 'subjects'}
+            </p>
+          </div>
+          <span className="inline-flex shrink-0 items-center gap-1 text-xs font-medium text-[var(--success)]">
+            Manage
+            <ArrowRight className="h-3.5 w-3.5" />
+          </span>
+        </button>
+      ) : (
+        <button
+          type="button"
+          onClick={() => setActiveView('daily-tracker')}
+          className="flex w-full flex-col gap-1.5 rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-card)] px-4 py-2.5 text-left transition-colors hover:border-[var(--border-strong)] hover:bg-[var(--bg-elevated)]/60 sm:flex-row sm:items-center sm:justify-between"
+        >
+          <div className="flex min-w-0 items-center gap-2.5">
+            <ShieldCheck className="h-4 w-4 shrink-0 text-[var(--text-muted)]" />
+            <p className="text-[12.5px] text-[var(--text-secondary)]">
+              <span className="font-medium text-[var(--text-primary)]">75% Attendance Guard</span>{' '}
+              — log your PEC lectures to see exact safe bunks or recovery classes needed
+            </p>
+          </div>
+          <span className="inline-flex shrink-0 items-center gap-1 text-xs font-medium text-[var(--accent)]">
+            Start tracking
+            <ArrowRight className="h-3.5 w-3.5" />
+          </span>
+        </button>
+      )}
 
       {/* 2. Minimalist Hairline-Divided 3-Column Metrics Strip */}
       <section className="grid grid-cols-1 divide-y divide-[var(--border-subtle)] overflow-hidden rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-card)] sm:grid-cols-3 sm:divide-x sm:divide-y-0">

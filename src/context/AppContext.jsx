@@ -9,7 +9,11 @@ import {
   getAuthToken,
   clearAuthToken,
 } from '../api/client';
-import { getDefaultSemesterForYear, getSemestersForYear } from '../data/pecStudyData';
+import {
+  getDefaultSemesterForYear,
+  getRecommendedSubjects,
+  getSemestersForYear,
+} from '../data/pecStudyData';
 
 const STORAGE_KEY = 'pec_saarthi_v1';
 
@@ -288,6 +292,31 @@ export const DEFAULT_PERSONAL_FILES = [
   },
 ];
 
+function buildFreshBlocksForSubjects(subjects = []) {
+  const valid = Array.isArray(subjects) && subjects.length > 0 ? subjects : DEFAULT_SUBJECTS;
+  const SLOT_TEMPLATES = [
+    { timeRange: '10:00–11:00 AM', durationMins: 60, type: 'Active Now', suffix: 'Core Concepts & Derivations', impact: '+0.12 CGPA' },
+    { timeRange: '2:00–3:15 PM', durationMins: 75, type: 'PYQ Drill', suffix: 'High-Yield PYQ Practice', impact: '+0.10 CGPA' },
+    { timeRange: '5:00–6:00 PM', durationMins: 60, type: 'Concept Deep-Dive', suffix: 'Numericals & Problem Set', impact: '+0.09 CGPA' },
+    { timeRange: '7:30–8:30 PM', durationMins: 60, type: 'Revision', suffix: 'Formula & Concept Revision', impact: '+0.08 CGPA' },
+  ];
+  const sortedSubs = [...valid].sort((a, b) => (a.readiness ?? 50) - (b.readiness ?? 50));
+  return SLOT_TEMPLATES.map((slot, idx) => {
+    const sub = sortedSubs[idx % sortedSubs.length];
+    return {
+      id: `blk-onboard-${idx + 1}`,
+      subjectCode: sub.code,
+      title: `${sub.name} — ${slot.suffix}`,
+      timeRange: slot.timeRange,
+      durationMins: slot.durationMins,
+      type: slot.type,
+      status: idx === 0 ? 'active' : 'upcoming',
+      completed: false,
+      impact: slot.impact,
+    };
+  });
+}
+
 function buildCgpaHistory(currentCgpa = 7.8, targetCgpa = 9.0) {
   const actualStart = Number((Math.max(5.5, currentCgpa - 1.0)).toFixed(2));
   const step = (currentCgpa - actualStart) / 5;
@@ -378,10 +407,16 @@ function loadPersistedState() {
     const computedSgpa = computeCreditWeightedSgpa(safeSubjects);
     safeProfile.currentCgpa = computedSgpa;
 
-    const safeBlocks =
+    const rawBlocks =
       Array.isArray(parsed.todayBlocks) && parsed.todayBlocks.length > 0
         ? parsed.todayBlocks.filter((b) => b && typeof b.id === 'string' && typeof b.title === 'string')
         : seed.todayBlocks;
+    const enrolledCodeSet = new Set(safeSubjects.map((s) => s.code));
+    const blocksMatchEnrolled = rawBlocks.some((b) => enrolledCodeSet.has(b.subjectCode));
+    const safeBlocks =
+      rawBlocks.length > 0 && blocksMatchEnrolled
+        ? rawBlocks
+        : buildFreshBlocksForSubjects(safeSubjects);
 
     const safeFiles = Array.isArray(parsed.personalFiles)
       ? parsed.personalFiles.filter((f) => f && typeof f.id === 'string' && typeof f.name === 'string')
@@ -1133,27 +1168,7 @@ export function AppProvider({ children }) {
         onboardingComplete: true,
       };
 
-      const SLOT_TEMPLATES = [
-        { timeRange: '10:00–11:00 AM', durationMins: 60, type: 'Active Now', suffix: 'Core Concepts & Derivations', impact: '+0.12 CGPA' },
-        { timeRange: '2:00–3:15 PM', durationMins: 75, type: 'PYQ Drill', suffix: 'High-Yield PYQ Practice', impact: '+0.10 CGPA' },
-        { timeRange: '5:00–6:00 PM', durationMins: 60, type: 'Concept Deep-Dive', suffix: 'Numericals & Problem Set', impact: '+0.09 CGPA' },
-        { timeRange: '7:30–8:30 PM', durationMins: 60, type: 'Revision', suffix: 'Formula & Concept Revision', impact: '+0.08 CGPA' },
-      ];
-      const sortedSubs = [...nextSubjects].sort((a, b) => a.readiness - b.readiness);
-      const freshBlocks = SLOT_TEMPLATES.map((slot, idx) => {
-        const sub = sortedSubs[idx % sortedSubs.length];
-        return {
-          id: `blk-onboard-${idx + 1}`,
-          subjectCode: sub.code,
-          title: `${sub.name} — ${slot.suffix}`,
-          timeRange: slot.timeRange,
-          durationMins: slot.durationMins,
-          type: slot.type,
-          status: idx === 0 ? 'active' : 'upcoming',
-          completed: false,
-          impact: slot.impact,
-        };
-      });
+      const freshBlocks = buildFreshBlocksForSubjects(nextSubjects);
 
       return {
         ...prev,
@@ -1207,6 +1222,46 @@ export function AppProvider({ children }) {
   const updateProfile = useCallback((patch) => {
     setState((prev) => {
       const nextProfile = { ...prev.profile, ...patch };
+      const academicChanged =
+        nextProfile.year !== prev.profile.year ||
+        nextProfile.semester !== prev.profile.semester ||
+        nextProfile.branch !== prev.profile.branch;
+
+      if (academicChanged) {
+        const recommended = getRecommendedSubjects(
+          nextProfile.year,
+          nextProfile.branch,
+          nextProfile.semester
+        );
+        const customSubjects = prev.subjects.filter((s) => s.isCustom);
+        const nextSubjects = [...recommended, ...customSubjects].map((sub) =>
+          normalizeSubject(
+            {
+              ...sub,
+              readiness: toFiniteNumber(sub.readiness, 35, 0, 100),
+              quizScorePct: toFiniteNumber(sub.quizScorePct, 0, 0, 100),
+              pyqCoveragePct: toFiniteNumber(sub.pyqCoveragePct, 0, 0, 100),
+            },
+            sub
+          )
+        );
+        const computedSgpa = computeCreditWeightedSgpa(nextSubjects);
+        const syncedProfile = { ...nextProfile, currentCgpa: computedSgpa };
+        return {
+          ...prev,
+          profile: syncedProfile,
+          subjects: nextSubjects,
+          todayBlocks: buildFreshBlocksForSubjects(nextSubjects),
+          cgpaHistory: buildCgpaHistory(computedSgpa, syncedProfile.targetCgpa),
+          activeStudyContext: {
+            subjectCode: nextSubjects[0]?.code || prev.activeStudyContext.subjectCode,
+            topic: `${nextSubjects[0]?.name || 'Core'} Fundamentals`,
+            autoSend: false,
+            requestId: null,
+          },
+        };
+      }
+
       const shouldRebuild =
         patch.currentCgpa !== undefined || patch.targetCgpa !== undefined;
       return {

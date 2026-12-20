@@ -466,6 +466,9 @@ For conversational chat:
   "replyText": "Natural, concise, encouraging response matching the student's language and tone"
 }}
 
+VISUAL CONCEPT DIAGRAM RULE (for study_card):
+Whenever the topic involves a step-by-step workflow, derivation, algorithm, circuit reduction, thermodynamic/control cycle, or classification/hierarchy, ALWAYS include a crisp "diagram" object with 3 to 5 short nodes (2-5 word labels, <= 10 word details). Choose "type": "flow" for sequential steps, "cycle" for closed loops (e.g., Carnot/Rankine/Feedback/Fetch-Execute), or "hierarchy" for concept trees/classifications.
+
 For structured syllabus explanation / derivation / numerical / photo doubt:
 {{
   "responseType": "study_card",
@@ -474,6 +477,14 @@ For structured syllabus explanation / derivation / numerical / photo doubt:
   "suggestedSubjectCode": "",
   "title": "Concise descriptive title",
   "summary": "2-sentence core intuition matching the student's language and tone",
+  "diagram": {{
+    "title": "Short visual map title",
+    "type": "flow",
+    "root": "Optional root concept when type is hierarchy",
+    "nodes": [
+      {{ "label": "Step or concept", "detail": "Short formula or key point", "highlight": false }}
+    ]
+  }},
   "sections": [
     {{
       "heading": "1. Section heading",
@@ -538,6 +549,28 @@ For structured syllabus explanation / derivation / numerical / photo doubt:
                 if isinstance(s, dict)
             ]
             if sections:
+                raw_diagram = ai_json.get("diagram")
+                normalized_diagram = None
+                if isinstance(raw_diagram, dict) and isinstance(raw_diagram.get("nodes"), list):
+                    clean_nodes = [
+                        {
+                            "label": str(n.get("label") or "").strip()[:60],
+                            "detail": str(n.get("detail") or "").strip()[:110],
+                            "highlight": bool(n.get("highlight", False)),
+                        }
+                        for n in raw_diagram["nodes"][:6]
+                        if isinstance(n, dict) and str(n.get("label") or "").strip()
+                    ]
+                    if len(clean_nodes) >= 2:
+                        d_type = str(raw_diagram.get("type") or "flow").strip().lower()
+                        if d_type not in {"flow", "cycle", "hierarchy"}:
+                            d_type = "flow"
+                        normalized_diagram = {
+                            "title": str(raw_diagram.get("title") or ai_json.get("title") or "Visual Concept Map").strip()[:72],
+                            "type": d_type,
+                            "root": str(raw_diagram.get("root") or "").strip()[:64],
+                            "nodes": clean_nodes,
+                        }
                 return {
                     "responseType": "study_card",
                     "inUploadedSources": in_sources,
@@ -545,6 +578,7 @@ For structured syllabus explanation / derivation / numerical / photo doubt:
                     "suggestedSubjectCode": suggested_code,
                     "title": str(ai_json.get("title") or topic or effective_query),
                     "summary": str(ai_json.get("summary") or ""),
+                    "diagram": normalized_diagram,
                     "sections": sections,
                     "examTip": str(ai_json.get("examTip") or "Write formulas clearly and box final answers."),
                     "sourcesUsed": sources_used if in_sources else [],
@@ -608,6 +642,24 @@ For structured syllabus explanation / derivation / numerical / photo doubt:
             }
         )
 
+    fallback_diagram = (
+        {
+            "title": f"{code} Concept Flow",
+            "type": "flow",
+            "root": "",
+            "nodes": [
+                {
+                    "label": re.sub(r"^\d+\.\s*", "", sec["heading"])[:48],
+                    "detail": sec["citation"],
+                    "highlight": idx == 0,
+                }
+                for idx, sec in enumerate(fallback_sections[:4])
+            ],
+        }
+        if len(fallback_sections) >= 2
+        else None
+    )
+
     return {
         "responseType": "study_card",
         "inUploadedSources": bool(sources_used),
@@ -618,6 +670,7 @@ For structured syllabus explanation / derivation / numerical / photo doubt:
             f"Grounded study summary for '{effective_query}' in {code} ({subj_name}) "
             "pulled from your active SQLite course notes (fallback mode — configure GEMINI_API_KEY for live Gemini generation)."
         ),
+        "diagram": fallback_diagram,
         "sections": fallback_sections,
         "examTip": "Box final equations, show intermediate steps clearly, and verify SI units for full PEC marking credit.",
         "sourcesUsed": sources_used,
