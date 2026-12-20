@@ -71,7 +71,7 @@ export function aiExplain({ subjectCode, topic = '', query, imageFile = null, hi
   form.append('subject_code', subjectCode || 'PH-101');
   form.append('topic', topic || '');
   form.append('query', query || topic || 'Explain this topic');
-  form.append('history', JSON.stringify(Array.isArray(history) ? history.slice(-4) : []));
+  form.append('history', JSON.stringify(Array.isArray(history) ? history.slice(-12) : []));
   if (imageFile) {
     form.append('image', imageFile);
   }

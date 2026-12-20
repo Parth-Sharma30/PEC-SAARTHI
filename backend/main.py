@@ -494,7 +494,7 @@ async def ai_explain(
     try:
         loaded = json.loads(history or "[]")
         if isinstance(loaded, list):
-            parsed_history = [item for item in loaded[-4:] if isinstance(item, dict)]
+            parsed_history = [item for item in loaded[-12:] if isinstance(item, dict)]
     except json.JSONDecodeError:
         parsed_history = []
 

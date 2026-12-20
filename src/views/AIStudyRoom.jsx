@@ -25,6 +25,7 @@ import {
   MicOff,
   Printer,
   Download,
+  Trash2,
 } from 'lucide-react';
 import { useApp } from '../context/AppContext';
 import { getStudyPack, generateExplanationForQuery } from '../data/pecStudyData';
@@ -940,6 +941,59 @@ function CheatSheetCard({ sheet, mode = 'local' }) {
   );
 }
 
+const MAX_PERSISTED_STREAM = 24;
+
+function getChatStorageKey(code) {
+  return `pec_saarthi_chat_${(code || 'PH-101').trim().toUpperCase()}`;
+}
+
+function createDefaultStream(code, topic, activeFileNames = []) {
+  const initialPack = getStudyPack(code);
+  return [
+    {
+      id: 'init-explanation',
+      kind: 'explanation',
+      subjectCode: code,
+      data: generateExplanationForQuery(code, topic || initialPack.explanation.title, activeFileNames),
+      unitLabel: initialPack.unitLabel,
+    },
+  ];
+}
+
+function sanitizeStreamForStorage(items) {
+  return (Array.isArray(items) ? items : []).slice(-MAX_PERSISTED_STREAM).map((item) => {
+    if (!item?.photo) return item;
+    const { previewUrl: _strip, ...photoMeta } = item.photo;
+    return { ...item, photo: photoMeta };
+  });
+}
+
+function loadPersistedStream(code, topic, activeFileNames = []) {
+  try {
+    const raw = window.localStorage.getItem(getChatStorageKey(code));
+    if (raw) {
+      const parsed = JSON.parse(raw);
+      if (Array.isArray(parsed) && parsed.length > 0) {
+        return parsed.slice(-MAX_PERSISTED_STREAM);
+      }
+    }
+  } catch {
+    // Fall back cleanly if localStorage is unavailable or corrupt
+  }
+  return createDefaultStream(code, topic, activeFileNames);
+}
+
+function savePersistedStream(code, items) {
+  try {
+    window.localStorage.setItem(
+      getChatStorageKey(code),
+      JSON.stringify(sanitizeStreamForStorage(items))
+    );
+  } catch {
+    // Ignore storage quota or privacy-mode errors
+  }
+}
+
 /* ==================== Main AIStudyRoom View ==================== */
 export default function AIStudyRoom() {
   const {
@@ -963,19 +1017,11 @@ export default function AIStudyRoom() {
   const [thinking, setThinking] = useState(false);
   const [stream, setStream] = useState(() => {
     const code = activeStudyContext.subjectCode || 'PH-101';
-    const initialPack = getStudyPack(code);
     const activeNames = personalFiles.filter((f) => f.active).map((f) => f.name);
-    return [
-      {
-        id: 'init-explanation',
-        kind: 'explanation',
-        subjectCode: code,
-        data: generateExplanationForQuery(code, activeStudyContext.topic, activeNames),
-        unitLabel: initialPack.unitLabel,
-      },
-    ];
+    return loadPersistedStream(code, activeStudyContext.topic, activeNames);
   });
 
+  const streamSubjectRef = useRef(activeStudyContext.subjectCode || 'PH-101');
   const lastContextRef = useRef(`${activeStudyContext.subjectCode}::${activeStudyContext.topic}`);
   const sourcesRef = useRef(null);
   const attachMenuRef = useRef(null);
@@ -1041,6 +1087,10 @@ export default function AIStudyRoom() {
   }, []);
 
   useEffect(() => {
+    savePersistedStream(streamSubjectRef.current, stream);
+  }, [stream]);
+
+  useEffect(() => {
     const key = `${activeStudyContext.subjectCode}::${activeStudyContext.topic}`;
     if (key === lastContextRef.current) return;
     lastContextRef.current = key;
@@ -1049,12 +1099,20 @@ export default function AIStudyRoom() {
     const activeNames = personalFiles.filter((f) => f.active).map((f) => f.name);
     const nextTopic = activeStudyContext.topic;
 
+    if (timerRef.current) clearTimeout(timerRef.current);
+
+    if (code !== streamSubjectRef.current) {
+      streamSubjectRef.current = code;
+      setThinking(false);
+      setStream(loadPersistedStream(code, nextTopic, activeNames));
+      return;
+    }
+
     setStream((prev) => [
       ...prev,
       { id: `u-${Date.now()}`, kind: 'user', text: `${code}: ${nextTopic}` },
     ]);
     setThinking(true);
-    if (timerRef.current) clearTimeout(timerRef.current);
     timerRef.current = setTimeout(() => {
       setStream((prev) => [
         ...prev,
@@ -1079,6 +1137,19 @@ export default function AIStudyRoom() {
     const nextCode = e.target.value;
     const nextPack = getStudyPack(nextCode);
     openStudyTopic(nextCode, nextPack.explanation.title);
+  }
+
+  function handleClearChat() {
+    const code = activeStudyContext.subjectCode || 'PH-101';
+    try {
+      window.localStorage.removeItem(getChatStorageKey(code));
+    } catch {
+      // Ignore storage removal errors
+    }
+    if (timerRef.current) clearTimeout(timerRef.current);
+    setThinking(false);
+    const activeNames = personalFiles.filter((f) => f.active).map((f) => f.name);
+    setStream(createDefaultStream(code, activeStudyContext.topic, activeNames));
   }
 
   function showComposerHint(msg) {
@@ -1210,16 +1281,26 @@ export default function AIStudyRoom() {
       ...activeFiles.map((f) => f.name).filter((n) => n !== file?.name),
     ];
 
-    // Compact last 4 turns of conversation history so Gemini remembers context
+    // Compact last 12 turns (6 full exchanges) so Gemini retains active session memory
     const recentHistory = stream
       .filter((item) => item.kind === 'user' || item.kind === 'chat' || item.kind === 'explanation')
-      .slice(-4)
+      .slice(-12)
       .map((item) => {
         if (item.kind === 'user') return { role: 'user', content: item.text || '' };
         if (item.kind === 'chat') return { role: 'assistant', content: item.text || '' };
+        const headings = Array.isArray(item.data?.sections)
+          ? item.data.sections.map((s) => s?.heading).filter(Boolean).join(', ')
+          : '';
         return {
           role: 'assistant',
-          content: `${item.data?.title || ''}: ${item.data?.summary || ''}`.trim(),
+          content: [
+            item.data?.title ? `${item.data.title}:` : '',
+            item.data?.summary || '',
+            headings ? `Sections: ${headings}` : '',
+          ]
+            .filter(Boolean)
+            .join(' ')
+            .trim(),
         };
       });
 
@@ -1497,8 +1578,20 @@ export default function AIStudyRoom() {
           </h1>
         </div>
 
-        {/* Source Transparency Pill + Popover */}
-        <div className="relative" ref={sourcesRef}>
+        {/* Right Controls: Clear Chat + Source Transparency Pill */}
+        <div className="flex flex-wrap items-center gap-2">
+          <button
+            type="button"
+            onClick={handleClearChat}
+            title="Clear chat history for this subject"
+            className="inline-flex items-center gap-1 rounded-full border border-[var(--border-subtle)] bg-[var(--bg-card)] px-2.5 py-1.5 text-[11.5px] font-medium text-[var(--text-muted)] transition-colors hover:border-[var(--border-strong)] hover:text-[var(--text-primary)]"
+          >
+            <Trash2 className="h-3 w-3" />
+            <span>Clear Chat</span>
+          </button>
+
+          {/* Source Transparency Pill + Popover */}
+          <div className="relative" ref={sourcesRef}>
           <button
             type="button"
             onClick={() => setSourcesOpen((o) => !o)}
@@ -1593,6 +1686,7 @@ export default function AIStudyRoom() {
               </div>
             </div>
           )}
+          </div>
         </div>
       </div>
 

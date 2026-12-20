@@ -198,16 +198,27 @@ def explain_topic(
     code = (subject_code or "PH-101").strip().upper()
     subj_name = SUBJECT_NAMES.get(code, code)
     effective_query = (query or topic or subj_name).strip()
-    context_text, sources_used = build_grounded_context(code, f"{topic} {effective_query}")
+
+    rag_query = f"{topic} {effective_query}".strip()
+    if history and len(effective_query.split()) <= 8:
+        recent_ctx = " ".join(
+            str(h.get("content") or h.get("text") or "").strip()[:300]
+            for h in history[-2:]
+            if isinstance(h, dict)
+        ).strip()
+        if recent_ctx:
+            rag_query = f"{rag_query} {recent_ctx}".strip()
+
+    context_text, sources_used = build_grounded_context(code, rag_query)
 
     history_block = ""
     if history:
         turns = []
-        for h in history[-4:]:
+        for h in history[-12:]:
             if not isinstance(h, dict):
                 continue
             role = "Student" if str(h.get("role", "user")).lower() == "user" else "PEC-SAARTHI"
-            content = str(h.get("content") or h.get("text") or "").strip()[:320]
+            content = str(h.get("content") or h.get("text") or "").strip()[:600]
             if content:
                 turns.append(f"{role}: {content}")
         if turns:
@@ -226,6 +237,9 @@ Active Topic Context: {topic or effective_query}
 
 {history_block}Student Message: {effective_query}
 {image_instruction}
+CONVERSATION CONTINUITY:
+The Recent Conversation transcript above is your active session memory. Always remember and reference what you and the student just discussed, and NEVER say you cannot remember earlier messages in this chat when turns are provided above.
+
 DECIDE RESPONSE TYPE CAREFULLY:
 1. Choose "responseType": "chat" when the student sends:
    - a greeting ("hello", "hi", "hey", "namaste")
