@@ -31,6 +31,7 @@ import {
 import SaarthiLogo from './SaarthiLogo';
 import ExamRadarDrawer from './ExamRadarDrawer';
 import { useApp } from '../context/AppContext';
+import { getDefaultSemesterForYear } from '../data/pecStudyData';
 
 const PRIMARY_NAV = [
   { id: 'dashboard', label: 'Dashboard', icon: LayoutDashboard },
@@ -331,7 +332,8 @@ export default function Layout({ children }) {
                       )}
                     </div>
                     <p className="truncate whitespace-nowrap text-[11px] text-[var(--text-muted)]">
-                      {profile.year} • {profile.branch} • PEC
+                      {profile.year} • {profile.semester || getDefaultSemesterForYear(profile.year)} •{' '}
+                      {profile.branch}
                     </p>
                   </div>
                   <button

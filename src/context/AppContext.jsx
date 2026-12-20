@@ -9,6 +9,7 @@ import {
   getAuthToken,
   clearAuthToken,
 } from '../api/client';
+import { getDefaultSemesterForYear, getSemestersForYear } from '../data/pecStudyData';
 
 const STORAGE_KEY = 'pec_saarthi_v1';
 
@@ -194,6 +195,7 @@ export const DEFAULT_PROFILE = {
   email: '',
   rollNo: '25103042',
   year: '1st Year',
+  semester: 'Sem 1',
   branch: 'CSE',
   targetCgpa: 9.0,
   currentCgpa: computeCreditWeightedSgpa(DEFAULT_SUBJECTS),
@@ -209,7 +211,7 @@ export const DEFAULT_TODAY_BLOCKS = [
   {
     id: 'blk-1',
     subjectCode: 'CS-101',
-    title: 'Pointers & Dynamic Memory',
+    title: 'Python Recursion & Sorting Trace',
     timeRange: '10:00–11:00 AM',
     durationMins: 60,
     type: 'Revision',
@@ -315,6 +317,8 @@ export function createSeedState() {
     todayBlocks: DEFAULT_TODAY_BLOCKS.map((b) => ({ ...b })),
     personalFiles: DEFAULT_PERSONAL_FILES.map((f) => ({ ...f })),
     solvedPyqIds: ['ph-pyq-1', 'cs-pyq-1'],
+    subjectMarks: {},
+    attendance: {},
     cgpaHistory: buildCgpaHistory(DEFAULT_PROFILE.currentCgpa, DEFAULT_PROFILE.targetCgpa),
     cgpaBoostLog: [],
     theme: 'light',
@@ -341,9 +345,17 @@ function loadPersistedState() {
     if (!parsed || typeof parsed !== 'object') return seed;
 
     const rawProfile = parsed.profile && typeof parsed.profile === 'object' ? parsed.profile : {};
+    const resolvedYear = rawProfile.year || seed.profile.year;
+    const validSems = getSemestersForYear(resolvedYear);
+    const resolvedSemester = validSems.includes(rawProfile.semester)
+      ? rawProfile.semester
+      : getDefaultSemesterForYear(resolvedYear);
+
     const safeProfile = {
       ...seed.profile,
       ...rawProfile,
+      year: resolvedYear,
+      semester: resolvedSemester,
       currentCgpa: toFiniteNumber(rawProfile.currentCgpa, seed.profile.currentCgpa, 0, 10),
       targetCgpa: toFiniteNumber(rawProfile.targetCgpa, seed.profile.targetCgpa, 0, 10),
       dailyHours: toFiniteNumber(rawProfile.dailyHours, seed.profile.dailyHours, 1, 16),
@@ -392,6 +404,10 @@ function loadPersistedState() {
       todayBlocks: safeBlocks.length > 0 ? safeBlocks : seed.todayBlocks,
       personalFiles: safeFiles,
       solvedPyqIds: safeSolvedPyqs,
+      subjectMarks:
+        parsed.subjectMarks && typeof parsed.subjectMarks === 'object' ? parsed.subjectMarks : {},
+      attendance:
+        parsed.attendance && typeof parsed.attendance === 'object' ? parsed.attendance : {},
       cgpaHistory: safeHistory,
       cgpaBoostLog: Array.isArray(parsed.cgpaBoostLog) ? parsed.cgpaBoostLog : [],
       activeView: VALID_VIEWS.has(parsed.activeView) ? parsed.activeView : 'dashboard',
@@ -685,8 +701,8 @@ export function AppProvider({ children }) {
         { title: 'Fiber Optics NA Flashcard Sprint', type: 'Flashcards', impact: '+0.06 SGPA', durationMins: 40 },
       ],
       'CS-101': [
-        { title: 'Linked List Reversal & Pointer Trace', type: 'PYQ Drill', impact: '+0.10 SGPA', durationMins: 50 },
-        { title: 'Virtual Functions & Deep Copy Drill', type: 'Revision', impact: '+0.08 SGPA', durationMins: 45 },
+        { title: 'Python Recursion & Sorting PYQ Trace', type: 'PYQ Drill', impact: '+0.10 SGPA', durationMins: 50 },
+        { title: 'NumPy, OOP & Tkinter Dry-Run Drill', type: 'Revision', impact: '+0.08 SGPA', durationMins: 45 },
       ],
     };
     const TIME_SLOTS = ['5:00–6:00 PM', '6:30–7:30 PM', '8:15–9:05 PM', '9:30–10:15 PM'];
@@ -1094,11 +1110,18 @@ export function AppProvider({ children }) {
       const chosenExamDate =
         typeof formData.examDate === 'string' ? formData.examDate.trim() : '';
 
+      const chosenYear = formData.year || prev.profile.year;
+      const validSems = getSemestersForYear(chosenYear);
+      const chosenSemester = validSems.includes(formData.semester)
+        ? formData.semester
+        : getDefaultSemesterForYear(chosenYear);
+
       const nextProfile = {
         ...prev.profile,
         name: formData.name?.trim() || 'Student',
         rollNo: formData.rollNo?.trim() ?? '',
-        year: formData.year || prev.profile.year,
+        year: chosenYear,
+        semester: chosenSemester,
         branch: formData.branch || prev.profile.branch,
         targetCgpa,
         currentCgpa: computedSgpa,
@@ -1110,11 +1133,27 @@ export function AppProvider({ children }) {
         onboardingComplete: true,
       };
 
-      const freshBlocks = prev.todayBlocks.map((block, idx) => ({
-        ...block,
-        completed: false,
-        status: idx === 0 ? 'active' : 'upcoming',
-      }));
+      const SLOT_TEMPLATES = [
+        { timeRange: '10:00–11:00 AM', durationMins: 60, type: 'Active Now', suffix: 'Core Concepts & Derivations', impact: '+0.12 CGPA' },
+        { timeRange: '2:00–3:15 PM', durationMins: 75, type: 'PYQ Drill', suffix: 'High-Yield PYQ Practice', impact: '+0.10 CGPA' },
+        { timeRange: '5:00–6:00 PM', durationMins: 60, type: 'Concept Deep-Dive', suffix: 'Numericals & Problem Set', impact: '+0.09 CGPA' },
+        { timeRange: '7:30–8:30 PM', durationMins: 60, type: 'Revision', suffix: 'Formula & Concept Revision', impact: '+0.08 CGPA' },
+      ];
+      const sortedSubs = [...nextSubjects].sort((a, b) => a.readiness - b.readiness);
+      const freshBlocks = SLOT_TEMPLATES.map((slot, idx) => {
+        const sub = sortedSubs[idx % sortedSubs.length];
+        return {
+          id: `blk-onboard-${idx + 1}`,
+          subjectCode: sub.code,
+          title: `${sub.name} — ${slot.suffix}`,
+          timeRange: slot.timeRange,
+          durationMins: slot.durationMins,
+          type: slot.type,
+          status: idx === 0 ? 'active' : 'upcoming',
+          completed: false,
+          impact: slot.impact,
+        };
+      });
 
       return {
         ...prev,
@@ -1180,6 +1219,49 @@ export function AppProvider({ children }) {
     });
   }, []);
 
+  const updateSubjectMarks = useCallback((subjectCode, patch) => {
+    if (!subjectCode || !patch) return;
+    setState((prev) => ({
+      ...prev,
+      subjectMarks: {
+        ...(prev.subjectMarks || {}),
+        [subjectCode]: {
+          ...((prev.subjectMarks && prev.subjectMarks[subjectCode]) || {}),
+          ...patch,
+        },
+      },
+    }));
+  }, []);
+
+  const updateAttendance = useCallback((subjectCode, action, payload = {}) => {
+    if (!subjectCode) return;
+    setState((prev) => {
+      const current = (prev.attendance && prev.attendance[subjectCode]) || {
+        attended: 0,
+        total: 0,
+      };
+      let next = current;
+      if (action === 'present') {
+        next = { attended: current.attended + 1, total: current.total + 1 };
+      } else if (action === 'absent') {
+        next = { attended: current.attended, total: current.total + 1 };
+      } else if (action === 'reset') {
+        next = { attended: 0, total: 0 };
+      } else if (action === 'set') {
+        const total = Math.max(0, Math.floor(Number(payload.total) || 0));
+        const attended = Math.min(total, Math.max(0, Math.floor(Number(payload.attended) || 0)));
+        next = { attended, total };
+      }
+      return {
+        ...prev,
+        attendance: {
+          ...(prev.attendance || {}),
+          [subjectCode]: next,
+        },
+      };
+    });
+  }, []);
+
   const derived = useMemo(() => {
     const totalBlocks = state.todayBlocks.length;
     const completedBlocks = state.todayBlocks.filter((b) => b.completed).length;
@@ -1237,6 +1319,8 @@ export function AppProvider({ children }) {
       loadDemoProfile,
       resetOnboarding,
       updateProfile,
+      updateSubjectMarks,
+      updateAttendance,
     }),
     [
       state,
@@ -1275,6 +1359,8 @@ export function AppProvider({ children }) {
       loadDemoProfile,
       resetOnboarding,
       updateProfile,
+      updateSubjectMarks,
+      updateAttendance,
     ]
   );
 

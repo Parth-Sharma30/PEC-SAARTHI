@@ -24,6 +24,13 @@ PEC_SYLLABUS_BUNDLE_FILES: list[str] = [
     "PEC_Year2_CSE_Syllabus.txt",
     "PEC_Year3_CSE_Syllabus.txt",
     "PEC_Year4_CSE_Syllabus.txt",
+    "PEC_ECE_Syllabus.txt",
+    "PEC_EE_Syllabus.txt",
+    "PEC_Mechanical_Syllabus.txt",
+    "PEC_Civil_Syllabus.txt",
+    "PEC_Aerospace_Syllabus.txt",
+    "PEC_Metallurgy_Syllabus.txt",
+    "PEC_Production_Syllabus.txt",
 ]
 
 

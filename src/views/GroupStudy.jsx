@@ -21,7 +21,11 @@ import {
   Share2,
 } from 'lucide-react';
 import { useApp } from '../context/AppContext';
-import { PEC_STUDY_DATA, generateExplanationForQuery } from '../data/pecStudyData';
+import {
+  PEC_STUDY_DATA,
+  generateExplanationForQuery,
+  getDefaultSemesterForYear,
+} from '../data/pecStudyData';
 import {
   aiSolveBoard,
   aiRoomSummary,
@@ -848,7 +852,9 @@ function GroupQuizTab({
 export default function GroupStudy() {
   const { profile, subjects, theme, boostCgpa, pendingRoomCode, clearPendingRoomCode } = useApp();
   const firstName = (profile.name || 'Parth').trim().split(/\s+/)[0];
-  const studentYear = profile.year || '1st Year';
+  const activeYear = profile.year || '1st Year';
+  const activeSemester = profile.semester || getDefaultSemesterForYear(activeYear);
+  const studentYear = `${activeYear} (${activeSemester})`;
   const studentBranch = profile.branch || 'CSE';
   const defaultSubjectCode = subjects[0]?.code || 'PH-101';
 

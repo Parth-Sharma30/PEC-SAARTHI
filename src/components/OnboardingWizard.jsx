@@ -16,7 +16,12 @@ import {
 } from 'lucide-react';
 import SaarthiLogo from './SaarthiLogo';
 import { DEFAULT_SUBJECTS, useApp } from '../context/AppContext';
-import { PEC_BRANCHES, getRecommendedSubjects } from '../data/pecStudyData';
+import {
+  PEC_BRANCHES,
+  getDefaultSemesterForYear,
+  getRecommendedSubjects,
+  getSemestersForYear,
+} from '../data/pecStudyData';
 
 const YEARS = ['1st Year', '2nd Year', '3rd Year', '4th Year'];
 const BRANCHES = PEC_BRANCHES;
@@ -53,22 +58,36 @@ export default function OnboardingWizard() {
   const [step, setStep] = useState(1);
   const [name, setName] = useState(isFreshUser ? '' : profile.name || '');
   const [rollNo, setRollNo] = useState(isFreshUser ? '' : profile.rollNo || '');
-  const [year, setYear] = useState(profile.year || '1st Year');
-  const [branch, setBranch] = useState(
-    PEC_BRANCHES.includes(profile.branch) ? profile.branch : 'CSE'
-  );
+  const initialYear = profile.year || '1st Year';
+  const initialValidSems = getSemestersForYear(initialYear);
+  const initialSemester = initialValidSems.includes(profile.semester)
+    ? profile.semester
+    : getDefaultSemesterForYear(initialYear);
+  const initialBranch = PEC_BRANCHES.includes(profile.branch) ? profile.branch : 'CSE';
+
+  const [year, setYear] = useState(initialYear);
+  const [semester, setSemester] = useState(initialSemester);
+  const [branch, setBranch] = useState(initialBranch);
 
   const [subjectItems, setSubjectItems] = useState(() =>
-    getRecommendedSubjects(
-      profile.year || '1st Year',
-      PEC_BRANCHES.includes(profile.branch) ? profile.branch : 'CSE'
-    ).map((s, idx) => ({ ...s, readiness: 35, selected: idx < 4 }))
+    getRecommendedSubjects(initialYear, initialBranch, initialSemester).map((s, idx) => ({
+      ...s,
+      readiness: 35,
+      selected: idx < 4,
+    }))
   );
+
+  useEffect(() => {
+    const valid = getSemestersForYear(year);
+    if (!valid.includes(semester)) {
+      setSemester(getDefaultSemesterForYear(year));
+    }
+  }, [year, semester]);
 
   useEffect(() => {
     setSubjectItems((prev) => {
       const userAdded = prev.filter((item) => item.addedManually);
-      const recommended = getRecommendedSubjects(year, branch).map((s, idx) => ({
+      const recommended = getRecommendedSubjects(year, branch, semester).map((s, idx) => ({
         ...s,
         readiness: 35,
         selected: idx < 4,
@@ -76,7 +95,7 @@ export default function OnboardingWizard() {
       const seen = new Set(recommended.map((s) => s.code));
       return [...recommended, ...userAdded.filter((u) => !seen.has(u.code))];
     });
-  }, [year, branch]);
+  }, [year, branch, semester]);
   const [customCode, setCustomCode] = useState('');
   const [customName, setCustomName] = useState('');
 
@@ -145,6 +164,7 @@ export default function OnboardingWizard() {
       name: name.trim() || 'Student',
       rollNo: rollNo.trim(),
       year,
+      semester,
       branch,
       subjects:
         chosenSubjects.length > 0
@@ -302,7 +322,12 @@ export default function OnboardingWizard() {
                       <button
                         key={y}
                         type="button"
-                        onClick={() => setYear(y)}
+                        onClick={() => {
+                          setYear(y);
+                          if (!getSemestersForYear(y).includes(semester)) {
+                            setSemester(getDefaultSemesterForYear(y));
+                          }
+                        }}
                         className={`rounded-xl border px-3 py-2 text-[12.5px] font-medium transition-colors ${
                           active
                             ? 'border-[var(--accent)] bg-[var(--accent-soft)] text-[var(--accent)]'
@@ -310,6 +335,31 @@ export default function OnboardingWizard() {
                         }`}
                       >
                         {y}
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+
+              <div>
+                <label className="mb-2 block text-[12px] font-medium text-[var(--text-secondary)]">
+                  Semester
+                </label>
+                <div className="grid grid-cols-2 gap-2">
+                  {getSemestersForYear(year).map((sem) => {
+                    const active = semester === sem;
+                    return (
+                      <button
+                        key={sem}
+                        type="button"
+                        onClick={() => setSemester(sem)}
+                        className={`rounded-xl border px-3 py-2 font-mono text-[12.5px] font-medium transition-colors ${
+                          active
+                            ? 'border-[var(--accent)] bg-[var(--accent-soft)] text-[var(--accent)]'
+                            : 'border-[var(--border-subtle)] bg-[var(--bg-elevated)] text-[var(--text-secondary)] hover:border-[var(--border-strong)] hover:text-[var(--text-primary)]'
+                        }`}
+                      >
+                        {sem}
                       </button>
                     );
                   })}

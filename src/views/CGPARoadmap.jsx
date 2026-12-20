@@ -26,6 +26,7 @@ import {
   computeCreditWeightedSgpa,
   computeSubjectMaxUpside,
 } from '../context/AppContext';
+import MarksToGradeCalculator from '../components/MarksToGradeCalculator';
 
 const SUBJECT_FOCUS_TOPICS = {
   'PH-101': {
@@ -793,6 +794,9 @@ export default function CGPARoadmap() {
           )}
         </section>
       </div>
+
+      {/* 4. PEC Marks-to-Grade End-Sem Target Calculator */}
+      <MarksToGradeCalculator />
     </div>
   );
 }

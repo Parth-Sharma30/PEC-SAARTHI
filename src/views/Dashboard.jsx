@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { ArrowRight, Check } from 'lucide-react';
 import { useApp } from '../context/AppContext';
+import { getDefaultSemesterForYear } from '../data/pecStudyData';
 
 const SEM1_PYQ_ALERTS = {
   'PH-101': {
@@ -134,7 +135,8 @@ export default function Dashboard() {
           Welcome back, {firstName}
         </h1>
         <p className="mt-2 text-sm text-[var(--text-secondary)]">
-          {profile.year} {profile.branch} •{' '}
+          {profile.year} • {profile.semester || getDefaultSemesterForYear(profile.year)} •{' '}
+          {profile.branch} •{' '}
           {daysRemaining === null ? (
             <button
               type="button"

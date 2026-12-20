@@ -20,7 +20,7 @@ import {
   Award,
   RotateCcw,
 } from 'lucide-react';
-import { PEC_STUDY_DATA } from '../data/pecStudyData';
+import { PEC_STUDY_DATA, getDefaultSemesterForYear } from '../data/pecStudyData';
 import { useApp } from '../context/AppContext';
 import { aiEvaluateAnswer } from '../api/client';
 
@@ -205,7 +205,9 @@ function TimedMockView({ initialSubject, onExit }) {
         studentAnswer: activeAnswer,
         markingScheme: (activeQ.markingScheme || []).join('\n'),
         imageFile: activePhoto?.file || null,
-        studentYear: profile.year || '1st Year',
+        studentYear: `${profile.year || '1st Year'} (${
+          profile.semester || getDefaultSemesterForYear(profile.year || '1st Year')
+        })`,
         studentBranch: profile.branch || 'CSE',
       });
       setGrades((prev) => ({ ...prev, [activeQ.id]: res }));

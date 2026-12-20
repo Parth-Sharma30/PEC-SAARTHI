@@ -1069,215 +1069,375 @@ function makeCourse(code, name, credits = 4, idx = 0, preloaded = false) {
   };
 }
 
-const CIRCUITAL_Y1 = [
-  ['PH-101', 'EMT & Quantum Physics (PY-2301)', 4, true],
-  ['ES-2305', 'Intro to Electronics & Electrical (IEEE)', 4, true],
-  ['CS-101', 'Intro to Computer Programming (ES-2301)', 4, true],
-  ['MA-101', 'Calculus (MA-2301)', 4, true],
-  ['MA-2302', 'Linear Algebra, ODE & Vector Calculus', 4, true],
-  ['CH-2301', 'Applied Chemistry-I', 4, true],
-  ['ES-2304', 'Introduction to Mechatronics', 4, true],
-  ['HS-2351', 'Communication Skills', 3, true],
-];
+export const YEAR_SEMESTERS = {
+  '1st Year': ['Sem 1', 'Sem 2'],
+  '2nd Year': ['Sem 3', 'Sem 4'],
+  '3rd Year': ['Sem 5', 'Sem 6'],
+  '4th Year': ['Sem 7', 'Sem 8'],
+};
 
-const CORE_Y1 = [
-  ['PY-2302', 'Mechanics & Optics', 4, false],
-  ['ES-2306', 'Strength of Materials', 4, false],
-  ['CS-101', 'Intro to Computer Programming (ES-2301)', 4, true],
-  ['MA-101', 'Calculus (MA-2301)', 4, true],
-  ['MA-2302', 'Linear Algebra & ODE', 4, true],
-  ['CH-2302', 'Applied Chemistry-II', 4, false],
-  ['ES-2302', 'Engineering Drawing & CAD', 3, true],
-  ['HS-2351', 'Communication Skills', 3, true],
-];
+export function getSemestersForYear(year = '1st Year') {
+  return YEAR_SEMESTERS[year] || YEAR_SEMESTERS['1st Year'];
+}
 
-const BRANCH_YEAR_CATALOG = {
+export function getDefaultSemesterForYear(year = '1st Year') {
+  return getSemestersForYear(year)[0];
+}
+
+const CIRCUITAL_Y1_BY_SEM = {
+  'Sem 1': [
+    ['PH-101', 'Engineering Physics', 4, true],
+    ['ES-2305', 'Intro to Electrical & Electronics Engineering (IEEE)', 4, true],
+    ['CS-101', 'Computer Programming (Python)', 4, true],
+    ['MA-101', 'Calculus', 4, true],
+  ],
+  'Sem 2': [
+    ['CH-101', 'Engineering Chemistry', 4, true],
+    ['MA-102', 'Linear Algebra & Differential Equations', 4, true],
+    ['ES-2306', 'Solid Mechanics & Engineering Graphics', 4, false],
+    ['HS-101', 'Communication Skills & Engineering Ethics', 4, true],
+  ],
+};
+
+const CORE_Y1_BY_SEM = {
+  'Sem 1': [
+    ['CH-101', 'Engineering Chemistry', 4, true],
+    ['MA-101', 'Calculus', 4, true],
+    ['ES-2306', 'Solid Mechanics & Engineering Graphics', 4, false],
+    ['ES-2302', 'Engineering Workshop & Manufacturing Practices', 4, true],
+  ],
+  'Sem 2': [
+    ['PH-101', 'Engineering Physics', 4, true],
+    ['ES-2305', 'Intro to Electrical & Electronics Engineering (IEEE)', 4, true],
+    ['CS-101', 'Computer Programming (Python)', 4, true],
+    ['MA-102', 'Linear Algebra & Differential Equations', 4, true],
+  ],
+};
+
+const BRANCH_SEMESTER_CATALOG = {
   CSE: {
-    '2nd Year': [
+    'Sem 3': [
       ['CSN-3001', 'Data Structures', 4, true],
       ['CSN-3004', 'Object Oriented Programming', 4, true],
-      ['AIN-4001', 'Operating Systems', 4, true],
-      ['AIN-4004', 'Modern Database Systems', 4, true],
-      ['AIN-4005', 'Artificial Intelligence', 4, true],
       ['AIN-3003', 'Data Science & Machine Learning', 4, true],
       ['AIN-3004', 'Mathematical Foundations of AI', 4, true],
-      ['AIN-4003', 'Software Engineering', 4, true],
     ],
-    '3rd Year': [
+    'Sem 4': [
+      ['AIN-4001', 'Operating Systems', 4, true],
+      ['AIN-4003', 'Software Engineering', 4, true],
+      ['AIN-4004', 'Modern Database Systems', 4, true],
+      ['AIN-4005', 'Artificial Intelligence', 4, true],
+    ],
+    'Sem 5': [
       ['CSN-5001', 'Theory of Computation', 4, true],
       ['AIN-5002', 'Deep Learning', 4, true],
       ['AIN-5004', 'Computer Networks', 4, true],
-      ['AIE-1004', 'Generative Artificial Intelligence', 4, true],
       ['AIN-5003', 'Human Machine Interaction', 4, true],
-      ['AIE-1001', 'Web Technologies', 4, true],
-      ['AIE-1003', 'Principles of Programming Languages', 4, true],
     ],
-    '4th Year': [
+    'Sem 6': [
+      ['AIE-1001', 'Web Technologies', 4, true],
+      ['AIE-1004', 'Generative Artificial Intelligence', 4, true],
+      ['AIE-1003', 'Principles of Programming Languages', 4, true],
+      ['CSN-6002', 'Compiler Design', 4, false],
+    ],
+    'Sem 7': [
       ['AIE-1008', 'Computer Vision & Image Processing', 4, true],
       ['AIE-1009', 'Natural Language Processing', 4, true],
-      ['AIE-1015', 'Large Language Models', 4, true],
       ['AIE-1006', 'Software Project Management', 4, true],
       ['AIE-1007', 'Wireless & Mobile Networks', 4, true],
     ],
+    'Sem 8': [
+      ['AIE-1015', 'Large Language Models', 4, true],
+      ['CSP-8001', 'Major Project & Dissertation', 4, false],
+      ['CSN-8002', 'Distributed Systems & Cloud Computing', 4, false],
+      ['CSN-8003', 'Cybersecurity & Cryptography', 4, false],
+    ],
   },
   ECE: {
-    '2nd Year': [
-      ['ECN-3001', 'Analog Electronic Circuits', 4, false],
-      ['ECN-3002', 'Signals & Systems', 4, false],
-      ['ECN-3003', 'Digital Electronics & Logic Design', 4, false],
-      ['ECN-3004', 'Electromagnetic Field Theory', 4, false],
-      ['ECN-4001', 'Communication Systems', 4, false],
-      ['ECN-4002', 'Microprocessors & Microcontrollers', 4, false],
+    'Sem 3': [
+      ['ECN-3001', 'Analog Electronic Circuits', 4, true],
+      ['ECN-3002', 'Signals & Systems', 4, true],
+      ['ECN-3003', 'Digital Electronics & Logic Design', 4, true],
+      ['ECN-3004', 'Electromagnetic Field Theory', 4, true],
     ],
-    '3rd Year': [
-      ['ECN-5001', 'Digital Signal Processing', 4, false],
-      ['ECN-5002', 'VLSI Design', 4, false],
-      ['ECN-5003', 'Control Systems Engineering', 4, false],
-      ['ECN-5004', 'Antenna & Wave Propagation', 4, false],
+    'Sem 4': [
+      ['ECN-4001', 'Communication Systems', 4, true],
+      ['ECN-4002', 'Microprocessors & Microcontrollers', 4, true],
+      ['ECN-4003', 'Analog Integrated Circuits', 4, true],
+      ['ECN-4004', 'Probability & Random Processes', 4, true],
     ],
-    '4th Year': [
-      ['ECN-7001', 'Wireless & Optical Communication', 4, false],
-      ['ECN-7002', 'Embedded Systems & IoT', 4, false],
-      ['ECN-7003', 'Radar & Satellite Engineering', 4, false],
-      ['ECN-7004', 'Low-Power CMOS VLSI', 4, false],
+    'Sem 5': [
+      ['ECN-5001', 'Digital Signal Processing', 4, true],
+      ['ECN-5002', 'VLSI Design', 4, true],
+      ['ECN-5003', 'Control Systems Engineering', 4, true],
+      ['ECN-5004', 'Antenna & Wave Propagation', 4, true],
+    ],
+    'Sem 6': [
+      ['ECN-6001', 'Digital Communication', 4, true],
+      ['ECN-6002', 'Microwave & RF Engineering', 4, true],
+      ['ECN-6003', 'Computer Architecture & Organization', 4, true],
+      ['ECN-6004', 'Information Theory & Coding', 4, true],
+    ],
+    'Sem 7': [
+      ['ECN-7001', 'Wireless & Optical Communication', 4, true],
+      ['ECN-7002', 'Embedded Systems & IoT', 4, true],
+      ['ECN-7003', 'Radar & Satellite Engineering', 4, true],
+      ['ECN-7004', 'Low-Power CMOS VLSI', 4, true],
+    ],
+    'Sem 8': [
+      ['ECN-8001', '5G & Next-Gen Mobile Networks', 4, true],
+      ['ECN-8002', 'ASIC & SoC Verification', 4, true],
+      ['ECN-8003', 'Biomedical Signal Processing', 4, true],
+      ['ECP-8004', 'Major Project & Industry Seminar', 4, true],
     ],
   },
   EE: {
-    '2nd Year': [
-      ['EEN-3001', 'Network Analysis & Synthesis', 4, false],
-      ['EEN-3002', 'Electrical Machines-I', 4, false],
-      ['EEN-3003', 'Analog & Digital Electronics', 4, false],
-      ['EEN-3004', 'Electrical Measurements & Instrumentation', 4, false],
+    'Sem 3': [
+      ['EEN-3001', 'Network Analysis & Synthesis', 4, true],
+      ['EEN-3002', 'Electrical Machines-I', 4, true],
+      ['EEN-3003', 'Analog & Digital Electronics', 4, true],
+      ['EEN-3004', 'Electrical Measurements & Instrumentation', 4, true],
     ],
-    '3rd Year': [
-      ['EEN-5001', 'Power Systems-I', 4, false],
-      ['EEN-5002', 'Power Electronics', 4, false],
-      ['EEN-5003', 'Control Systems', 4, false],
-      ['EEN-5004', 'Electrical Machines-II', 4, false],
+    'Sem 4': [
+      ['EEN-4001', 'Signals & Systems for EE', 4, true],
+      ['EEN-4002', 'Electromagnetic Fields & Waves', 4, true],
+      ['EEN-4003', 'Power Generation & Economics', 4, true],
+      ['EEN-4004', 'Microprocessors & Interfacing', 4, true],
     ],
-    '4th Year': [
-      ['EEN-7001', 'Smart Grids & Renewable Energy', 4, false],
-      ['EEN-7002', 'Electric Drives & EV Systems', 4, false],
-      ['EEN-7003', 'High Voltage Engineering', 4, false],
-      ['EEN-7004', 'Power System Protection', 4, false],
+    'Sem 5': [
+      ['EEN-5001', 'Power Systems-I', 4, true],
+      ['EEN-5002', 'Power Electronics', 4, true],
+      ['EEN-5003', 'Control Systems', 4, true],
+      ['EEN-5004', 'Electrical Machines-II', 4, true],
+    ],
+    'Sem 6': [
+      ['EEN-6001', 'Power Systems-II', 4, true],
+      ['EEN-6002', 'Switchgear & Protection', 4, true],
+      ['EEN-6003', 'Digital Signal Processing', 4, true],
+      ['EEN-6004', 'Advanced Control Engineering', 4, true],
+    ],
+    'Sem 7': [
+      ['EEN-7001', 'Smart Grids & Renewable Energy', 4, true],
+      ['EEN-7002', 'Electric Drives & EV Systems', 4, true],
+      ['EEN-7003', 'High Voltage Engineering', 4, true],
+      ['EEN-7004', 'Power System Protection', 4, true],
+    ],
+    'Sem 8': [
+      ['EEN-8001', 'Grid Integration & Microgrids', 4, true],
+      ['EEN-8002', 'Power Quality & FACTS Devices', 4, true],
+      ['EEN-8003', 'Industrial Automation & PLC', 4, true],
+      ['EEP-8004', 'Major Project & Dissertation', 4, true],
     ],
   },
   Mechanical: {
-    '2nd Year': [
-      ['MEN-3001', 'Engineering Thermodynamics', 4, false],
-      ['MEN-3002', 'Fluid Mechanics', 4, false],
-      ['MEN-3003', 'Strength of Materials-II', 4, false],
-      ['MEN-3004', 'Kinematics of Machines', 4, false],
+    'Sem 3': [
+      ['MEN-3001', 'Engineering Thermodynamics', 4, true],
+      ['MEN-3002', 'Fluid Mechanics', 4, true],
+      ['MEN-3003', 'Strength of Materials-II', 4, true],
+      ['MEN-3004', 'Kinematics of Machines', 4, true],
     ],
-    '3rd Year': [
-      ['MEN-5001', 'Heat & Mass Transfer', 4, false],
-      ['MEN-5002', 'Machine Design-I', 4, false],
-      ['MEN-5003', 'Manufacturing Technology', 4, false],
-      ['MEN-5004', 'Dynamics of Machines', 4, false],
+    'Sem 4': [
+      ['MEN-4001', 'Applied Thermodynamics', 4, true],
+      ['MEN-4002', 'Material Science & Metallurgy', 4, true],
+      ['MEN-4003', 'Fluid Machinery & Turbomachines', 4, true],
+      ['MEN-4004', 'Manufacturing Processes', 4, true],
     ],
-    '4th Year': [
-      ['MEN-7001', 'Refrigeration & Air Conditioning', 4, false],
-      ['MEN-7002', 'Internal Combustion Engines', 4, false],
-      ['MEN-7003', 'Finite Element Analysis', 4, false],
-      ['MEN-7004', 'CAD/CAM & Robotics', 4, false],
+    'Sem 5': [
+      ['MEN-5001', 'Heat & Mass Transfer', 4, true],
+      ['MEN-5002', 'Machine Design-I', 4, true],
+      ['MEN-5003', 'Manufacturing Technology', 4, true],
+      ['MEN-5004', 'Dynamics of Machines', 4, true],
+    ],
+    'Sem 6': [
+      ['MEN-6001', 'Machine Design-II', 4, true],
+      ['MEN-6002', 'Mechanical Vibrations', 4, true],
+      ['MEN-6003', 'Metrology & Measurements', 4, true],
+      ['MEN-6004', 'Operations Research', 4, true],
+    ],
+    'Sem 7': [
+      ['MEN-7001', 'Refrigeration & Air Conditioning', 4, true],
+      ['MEN-7002', 'Internal Combustion Engines', 4, true],
+      ['MEN-7003', 'Finite Element Analysis', 4, true],
+      ['MEN-7004', 'CAD/CAM & Robotics', 4, true],
+    ],
+    'Sem 8': [
+      ['MEN-8001', 'Power Plant Engineering', 4, true],
+      ['MEN-8002', 'Additive Manufacturing', 4, true],
+      ['MEN-8003', 'Automobile Engineering', 4, true],
+      ['MEP-8004', 'Major Project & Dissertation', 4, true],
     ],
   },
   Civil: {
-    '2nd Year': [
-      ['CEN-3001', 'Structural Analysis-I', 4, false],
-      ['CEN-3002', 'Fluid Mechanics & Hydraulics', 4, false],
-      ['CEN-3003', 'Surveying & Geomatics', 4, false],
-      ['CEN-3004', 'Concrete Technology', 4, false],
+    'Sem 3': [
+      ['CEN-3001', 'Structural Analysis-I', 4, true],
+      ['CEN-3002', 'Fluid Mechanics & Hydraulics', 4, true],
+      ['CEN-3003', 'Surveying & Geomatics', 4, true],
+      ['CEN-3004', 'Concrete Technology', 4, true],
     ],
-    '3rd Year': [
-      ['CEN-5001', 'Design of RC Structures', 4, false],
-      ['CEN-5002', 'Geotechnical Engineering', 4, false],
-      ['CEN-5003', 'Transportation Engineering', 4, false],
-      ['CEN-5004', 'Environmental Engineering', 4, false],
+    'Sem 4': [
+      ['CEN-4001', 'Structural Analysis-II', 4, true],
+      ['CEN-4002', 'Soil Mechanics', 4, true],
+      ['CEN-4003', 'Building Materials & Construction', 4, true],
+      ['CEN-4004', 'Engineering Geology', 4, true],
     ],
-    '4th Year': [
-      ['CEN-7001', 'Design of Steel Structures', 4, false],
-      ['CEN-7002', 'Water Resources & Hydrology', 4, false],
-      ['CEN-7003', 'Bridge Engineering', 4, false],
-      ['CEN-7004', 'Construction Planning & Management', 4, false],
+    'Sem 5': [
+      ['CEN-5001', 'Design of RC Structures', 4, true],
+      ['CEN-5002', 'Geotechnical Engineering', 4, true],
+      ['CEN-5003', 'Transportation Engineering', 4, true],
+      ['CEN-5004', 'Environmental Engineering', 4, true],
+    ],
+    'Sem 6': [
+      ['CEN-6001', 'Foundation Engineering', 4, true],
+      ['CEN-6002', 'Highway & Traffic Engineering', 4, true],
+      ['CEN-6003', 'Wastewater Engineering', 4, true],
+      ['CEN-6004', 'Irrigation Engineering', 4, true],
+    ],
+    'Sem 7': [
+      ['CEN-7001', 'Design of Steel Structures', 4, true],
+      ['CEN-7002', 'Water Resources & Hydrology', 4, true],
+      ['CEN-7003', 'Bridge Engineering', 4, true],
+      ['CEN-7004', 'Construction Planning & Management', 4, true],
+    ],
+    'Sem 8': [
+      ['CEN-8001', 'Earthquake Engineering', 4, true],
+      ['CEN-8002', 'Prestressed Concrete Design', 4, true],
+      ['CEN-8003', 'Remote Sensing & GIS', 4, true],
+      ['CEP-8004', 'Major Project & Dissertation', 4, true],
     ],
   },
   Aerospace: {
-    '2nd Year': [
-      ['AEN-3001', 'Aerodynamics-I', 4, false],
-      ['AEN-3002', 'Aircraft Structures-I', 4, false],
-      ['AEN-3003', 'Thermodynamics & Propulsion Basics', 4, false],
-      ['AEN-3004', 'Flight Mechanics-I', 4, false],
+    'Sem 3': [
+      ['AEN-3001', 'Aerodynamics-I', 4, true],
+      ['AEN-3002', 'Aircraft Structures-I', 4, true],
+      ['AEN-3003', 'Thermodynamics & Propulsion Basics', 4, true],
+      ['AEN-3004', 'Flight Mechanics-I', 4, true],
     ],
-    '3rd Year': [
-      ['AEN-5001', 'Compressible Flow & Gas Dynamics', 4, false],
-      ['AEN-5002', 'Aircraft Propulsion', 4, false],
-      ['AEN-5003', 'Aircraft Structures-II', 4, false],
-      ['AEN-5004', 'Flight Stability & Control', 4, false],
+    'Sem 4': [
+      ['AEN-4001', 'Aerodynamics-II', 4, true],
+      ['AEN-4002', 'Aircraft Materials & Manufacturing', 4, true],
+      ['AEN-4003', 'Flight Performance', 4, true],
+      ['AEN-4004', 'Instrumentation & Measurements', 4, true],
     ],
-    '4th Year': [
-      ['AEN-7001', 'Spaceflight Mechanics & Orbits', 4, false],
-      ['AEN-7002', 'Computational Fluid Dynamics (CFD)', 4, false],
-      ['AEN-7003', 'Composite Materials for Aerospace', 4, false],
-      ['AEN-7004', 'Avionics & Guidance Systems', 4, false],
+    'Sem 5': [
+      ['AEN-5001', 'Compressible Flow & Gas Dynamics', 4, true],
+      ['AEN-5002', 'Aircraft Propulsion', 4, true],
+      ['AEN-5003', 'Aircraft Structures-II', 4, true],
+      ['AEN-5004', 'Flight Stability & Control', 4, true],
+    ],
+    'Sem 6': [
+      ['AEN-6001', 'Rocket Propulsion', 4, true],
+      ['AEN-6002', 'Aeroelasticity & Vibrations', 4, true],
+      ['AEN-6003', 'Heat Transfer for Aerospace', 4, true],
+      ['AEN-6004', 'Aircraft Design Fundamentals', 4, true],
+    ],
+    'Sem 7': [
+      ['AEN-7001', 'Spaceflight Mechanics & Orbits', 4, true],
+      ['AEN-7002', 'Computational Fluid Dynamics (CFD)', 4, true],
+      ['AEN-7003', 'Composite Materials for Aerospace', 4, true],
+      ['AEN-7004', 'Avionics & Guidance Systems', 4, true],
+    ],
+    'Sem 8': [
+      ['AEN-8001', 'Hypersonic Aerodynamics', 4, true],
+      ['AEN-8002', 'Satellite Systems Engineering', 4, true],
+      ['AEN-8003', 'UAV Design & Autonomy', 4, true],
+      ['AEP-8004', 'Major Project & Dissertation', 4, true],
     ],
   },
   Metallurgy: {
-    '2nd Year': [
-      ['MTN-3001', 'Physical Metallurgy', 4, false],
-      ['MTN-3002', 'Metallurgical Thermodynamics', 4, false],
-      ['MTN-3003', 'Transport Phenomena in Materials', 4, false],
-      ['MTN-3004', 'Mechanical Behaviour of Materials', 4, false],
+    'Sem 3': [
+      ['MTN-3001', 'Physical Metallurgy', 4, true],
+      ['MTN-3002', 'Metallurgical Thermodynamics', 4, true],
+      ['MTN-3003', 'Transport Phenomena in Materials', 4, true],
+      ['MTN-3004', 'Mechanical Behaviour of Materials', 4, true],
     ],
-    '3rd Year': [
-      ['MTN-5001', 'Extractive Metallurgy (Iron & Steel)', 4, false],
-      ['MTN-5002', 'Phase Transformations & Heat Treatment', 4, false],
-      ['MTN-5003', 'Materials Characterization (XRD/SEM/TEM)', 4, false],
-      ['MTN-5004', 'Corrosion & Surface Engineering', 4, false],
+    'Sem 4': [
+      ['MTN-4001', 'Phase Equilibria & Diagrams', 4, true],
+      ['MTN-4002', 'Mineral Processing & Beneficiation', 4, true],
+      ['MTN-4003', 'Foundry & Casting Technology', 4, true],
+      ['MTN-4004', 'Mechanical Testing of Metals', 4, true],
     ],
-    '4th Year': [
-      ['MTN-7001', 'Nanomaterials & Semiconductors', 4, false],
-      ['MTN-7002', 'Welding & Joining Technology', 4, false],
-      ['MTN-7003', 'Powder Metallurgy & Ceramics', 4, false],
-      ['MTN-7004', 'Failure Analysis & Fracture Mechanics', 4, false],
+    'Sem 5': [
+      ['MTN-5001', 'Extractive Metallurgy (Iron & Steel)', 4, true],
+      ['MTN-5002', 'Phase Transformations & Heat Treatment', 4, true],
+      ['MTN-5003', 'Materials Characterization (XRD/SEM/TEM)', 4, true],
+      ['MTN-5004', 'Corrosion & Surface Engineering', 4, true],
+    ],
+    'Sem 6': [
+      ['MTN-6001', 'Non-Ferrous Extractive Metallurgy', 4, true],
+      ['MTN-6002', 'Metal Forming & Plasticity', 4, true],
+      ['MTN-6003', 'Electronic & Magnetic Materials', 4, true],
+      ['MTN-6004', 'Polymer & Composite Materials', 4, true],
+    ],
+    'Sem 7': [
+      ['MTN-7001', 'Nanomaterials & Semiconductors', 4, true],
+      ['MTN-7002', 'Welding & Joining Technology', 4, true],
+      ['MTN-7003', 'Powder Metallurgy & Ceramics', 4, true],
+      ['MTN-7004', 'Failure Analysis & Fracture Mechanics', 4, true],
+    ],
+    'Sem 8': [
+      ['MTN-8001', 'Biomaterials & Energy Materials', 4, true],
+      ['MTN-8002', 'Computational Materials Science', 4, true],
+      ['MTN-8003', 'Non-Destructive Evaluation', 4, true],
+      ['MTP-8004', 'Major Project & Dissertation', 4, true],
     ],
   },
   Production: {
-    '2nd Year': [
-      ['PEN-3001', 'Manufacturing Processes-I', 4, false],
-      ['PEN-3002', 'Engineering Metrology & Quality', 4, false],
-      ['PEN-3003', 'Mechanics of Solids & Materials', 4, false],
-      ['PEN-3004', 'Operations Research-I', 4, false],
+    'Sem 3': [
+      ['PEN-3001', 'Manufacturing Processes-I', 4, true],
+      ['PEN-3002', 'Engineering Metrology & Quality', 4, true],
+      ['PEN-3003', 'Mechanics of Solids & Materials', 4, true],
+      ['PEN-3004', 'Operations Research-I', 4, true],
     ],
-    '3rd Year': [
-      ['PEN-5001', 'Machining Science & Tool Design', 4, false],
-      ['PEN-5002', 'Production Planning & Control', 4, false],
-      ['PEN-5003', 'Statistical Quality Control', 4, false],
-      ['PEN-5004', 'Supply Chain Management', 4, false],
+    'Sem 4': [
+      ['PEN-4001', 'Manufacturing Processes-II', 4, true],
+      ['PEN-4002', 'Work Study & Methods Engineering', 4, true],
+      ['PEN-4003', 'Fluid Mechanics & Thermal Systems', 4, true],
+      ['PEN-4004', 'Machine Element Design', 4, true],
     ],
-    '4th Year': [
-      ['PEN-7001', 'Computer Integrated Manufacturing', 4, false],
-      ['PEN-7002', 'Lean Manufacturing & Six Sigma', 4, false],
-      ['PEN-7003', 'Industrial Ergonomics', 4, false],
-      ['PEN-7004', 'Simulation & Smart Factory Systems', 4, false],
+    'Sem 5': [
+      ['PEN-5001', 'Machining Science & Tool Design', 4, true],
+      ['PEN-5002', 'Production Planning & Control', 4, true],
+      ['PEN-5003', 'Statistical Quality Control', 4, true],
+      ['PEN-5004', 'Supply Chain Management', 4, true],
+    ],
+    'Sem 6': [
+      ['PEN-6001', 'Facilities Planning & Plant Layout', 4, true],
+      ['PEN-6002', 'Operations Research-II', 4, true],
+      ['PEN-6003', 'Jigs, Fixtures & Die Design', 4, true],
+      ['PEN-6004', 'Industrial Engineering & Costing', 4, true],
+    ],
+    'Sem 7': [
+      ['PEN-7001', 'Computer Integrated Manufacturing', 4, true],
+      ['PEN-7002', 'Lean Manufacturing & Six Sigma', 4, true],
+      ['PEN-7003', 'Industrial Ergonomics', 4, true],
+      ['PEN-7004', 'Simulation & Smart Factory Systems', 4, true],
+    ],
+    'Sem 8': [
+      ['PEN-8001', 'Industry 4.0 & Digital Twins', 4, true],
+      ['PEN-8002', 'Reliability & Maintenance Engineering', 4, true],
+      ['PEN-8003', 'Product Design & Value Engineering', 4, true],
+      ['PEP-8004', 'Major Project & Dissertation', 4, true],
     ],
   },
 };
 
-export function getRecommendedSubjects(year = '1st Year', branch = 'CSE') {
-  const cleanYear = year || '1st Year';
+export function getRecommendedSubjects(year = '1st Year', branch = 'CSE', semester) {
+  const cleanYear = YEAR_SEMESTERS[year] ? year : '1st Year';
   const cleanBranch = PEC_BRANCHES.includes(branch) ? branch : 'CSE';
+  const validSems = getSemestersForYear(cleanYear);
+  const cleanSem = validSems.includes(semester) ? semester : validSems[0];
 
   if (cleanYear === '1st Year') {
     const circuital = cleanBranch === 'CSE' || cleanBranch === 'ECE' || cleanBranch === 'EE';
-    const list = circuital ? CIRCUITAL_Y1 : CORE_Y1;
+    const bySem = circuital ? CIRCUITAL_Y1_BY_SEM : CORE_Y1_BY_SEM;
+    const list = bySem[cleanSem] || bySem['Sem 1'];
     return list.map(([code, name, credits, preloaded], idx) =>
       makeCourse(code, name, credits, idx, preloaded)
     );
   }
 
-  const branchMap = BRANCH_YEAR_CATALOG[cleanBranch] || BRANCH_YEAR_CATALOG.CSE;
-  const list = branchMap[cleanYear] || branchMap['2nd Year'];
+  const branchMap = BRANCH_SEMESTER_CATALOG[cleanBranch] || BRANCH_SEMESTER_CATALOG.CSE;
+  const list = branchMap[cleanSem] || branchMap[validSems[0]];
   return list.map(([code, name, credits, preloaded], idx) =>
     makeCourse(code, name, credits, idx, preloaded)
   );

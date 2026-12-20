@@ -34,6 +34,7 @@ import {
   PEC_STUDY_DATA,
   getStudyPack,
   generateExplanationForQuery,
+  getDefaultSemesterForYear,
 } from '../data/pecStudyData';
 import {
   aiExplain,
@@ -1953,7 +1954,7 @@ export default function AIStudyRoom() {
           query: trimmed,
           imageFile: photo?.file || null,
           history: recentHistory,
-          studentYear: profile.year || '1st Year',
+          studentYear: `${profile.year || '1st Year'} (${profile.semester || getDefaultSemesterForYear(profile.year || '1st Year')})`,
           studentBranch: profile.branch || 'CSE',
           enrolledSubjects: enrolledSubjectCodes,
         });
@@ -2083,7 +2084,7 @@ export default function AIStudyRoom() {
         setThinking(false);
       }
     },
-    [activeSubjectCode, activeFiles, isListening, profile.year, profile.branch, subjects]
+    [activeSubjectCode, activeFiles, isListening, profile.year, profile.semester, profile.branch, subjects]
   );
 
   // Sync subject changes cleanly and auto-send live when launched with a fresh requestId
@@ -2136,7 +2137,7 @@ export default function AIStudyRoom() {
         subjectCode: activeSubjectCode,
         topic: activeStudyContext.topic || activeName,
         count: 5,
-        studentYear: profile.year || '1st Year',
+        studentYear: `${profile.year || '1st Year'} (${profile.semester || getDefaultSemesterForYear(profile.year || '1st Year')})`,
         studentBranch: profile.branch || 'CSE',
       });
       if (res && Array.isArray(res.questions) && res.questions.length > 0) {
@@ -2193,14 +2194,14 @@ export default function AIStudyRoom() {
           subjectCode: activeSubjectCode,
           topic,
           count: 5,
-          studentYear: profile.year || '1st Year',
+          studentYear: `${profile.year || '1st Year'} (${profile.semester || getDefaultSemesterForYear(profile.year || '1st Year')})`,
           studentBranch: profile.branch || 'CSE',
         }),
         aiFlashcards({
           subjectCode: activeSubjectCode,
           topic: `${activeName} full chapter`,
           count: 20,
-          studentYear: profile.year || '1st Year',
+          studentYear: `${profile.year || '1st Year'} (${profile.semester || getDefaultSemesterForYear(profile.year || '1st Year')})`,
           studentBranch: profile.branch || 'CSE',
         }),
       ]);
@@ -2269,7 +2270,7 @@ export default function AIStudyRoom() {
       const res = await aiCheatSheet({
         subjectCode: activeSubjectCode,
         topic: activeStudyContext.topic || activeName,
-        studentYear: profile.year || '1st Year',
+        studentYear: `${profile.year || '1st Year'} (${profile.semester || getDefaultSemesterForYear(profile.year || '1st Year')})`,
         studentBranch: profile.branch || 'CSE',
       });
       if (res && Array.isArray(res.formulas) && res.formulas.length > 0) {

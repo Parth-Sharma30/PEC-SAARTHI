@@ -23,6 +23,7 @@ import {
   Cell,
 } from 'recharts';
 import { useApp } from '../context/AppContext';
+import AttendanceGuard from '../components/AttendanceGuard';
 
 const TIMER_PRESETS = [
   { id: '25m', label: '25m', seconds: 25 * 60 },
@@ -636,6 +637,9 @@ export default function DailyTracker() {
           </section>
         </div>
       </div>
+
+      {/* 75% PEC Attendance Guard */}
+      <AttendanceGuard />
     </div>
   );
 }

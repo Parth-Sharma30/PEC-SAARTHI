@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { Check, RotateCcw, Save, RefreshCw, LogIn, LogOut, CheckCircle2, UserCircle2 } from 'lucide-react';
 import { useApp } from '../context/AppContext';
-import { PEC_BRANCHES } from '../data/pecStudyData';
+import { PEC_BRANCHES, getDefaultSemesterForYear, getSemestersForYear } from '../data/pecStudyData';
 
 const YEARS = ['1st Year', '2nd Year', '3rd Year', '4th Year'];
 const BRANCHES = PEC_BRANCHES;
@@ -23,6 +23,7 @@ export default function Settings() {
     name: profile.name || '',
     rollNo: profile.rollNo || '',
     year: profile.year || '1st Year',
+    semester: profile.semester || getDefaultSemesterForYear(profile.year || '1st Year'),
     branch: profile.branch || 'CSE',
     examName: profile.examName || profile.examType || 'End-Sem',
     examDate: profile.examDate || '',
@@ -39,10 +40,15 @@ export default function Settings() {
   }, []);
 
   useEffect(() => {
+    const resolvedYear = profile.year || '1st Year';
+    const validSems = getSemestersForYear(resolvedYear);
     setForm({
       name: profile.name || '',
       rollNo: profile.rollNo || '',
-      year: profile.year || '1st Year',
+      year: resolvedYear,
+      semester: validSems.includes(profile.semester)
+        ? profile.semester
+        : getDefaultSemesterForYear(resolvedYear),
       branch: profile.branch || 'CSE',
       examName: profile.examName || profile.examType || 'End-Sem',
       examDate: profile.examDate || '',
@@ -53,6 +59,7 @@ export default function Settings() {
     profile.name,
     profile.rollNo,
     profile.year,
+    profile.semester,
     profile.branch,
     profile.examName,
     profile.examType,
@@ -64,10 +71,15 @@ export default function Settings() {
   function handleSave(e) {
     e.preventDefault();
     const chosenExam = (form.examName || 'End-Sem').trim();
+    const validSems = getSemestersForYear(form.year);
+    const chosenSem = validSems.includes(form.semester)
+      ? form.semester
+      : getDefaultSemesterForYear(form.year);
     updateProfile({
       name: form.name.trim() || profile.name,
       rollNo: form.rollNo.trim(),
       year: form.year,
+      semester: chosenSem,
       branch: form.branch,
       examName: chosenExam,
       examType: chosenExam,
@@ -195,7 +207,17 @@ export default function Settings() {
             </label>
             <select
               value={form.year}
-              onChange={(e) => setForm((f) => ({ ...f, year: e.target.value }))}
+              onChange={(e) => {
+                const nextYear = e.target.value;
+                const validSems = getSemestersForYear(nextYear);
+                setForm((f) => ({
+                  ...f,
+                  year: nextYear,
+                  semester: validSems.includes(f.semester)
+                    ? f.semester
+                    : getDefaultSemesterForYear(nextYear),
+                }));
+              }}
               className="w-full rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-3 py-2.5 text-[13.5px] text-[var(--text-primary)] outline-none focus:border-[var(--accent)]"
             >
               {YEARS.map((y) => (
@@ -207,6 +229,23 @@ export default function Settings() {
           </div>
 
           <div>
+            <label className="mb-1.5 block text-[12px] font-medium text-[var(--text-secondary)]">
+              Semester
+            </label>
+            <select
+              value={form.semester}
+              onChange={(e) => setForm((f) => ({ ...f, semester: e.target.value }))}
+              className="w-full rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-3 py-2.5 font-mono text-[13px] text-[var(--text-primary)] outline-none focus:border-[var(--accent)]"
+            >
+              {getSemestersForYear(form.year).map((sem) => (
+                <option key={sem} value={sem}>
+                  {sem}
+                </option>
+              ))}
+            </select>
+          </div>
+
+          <div className="sm:col-span-2">
             <label className="mb-1.5 block text-[12px] font-medium text-[var(--text-secondary)]">
               Branch
             </label>

@@ -257,7 +257,7 @@ def root() -> dict[str, str]:
     }
 
 
-@app.get("/api/health")
+@app.api_route("/api/health", methods=["GET", "HEAD"])
 def health_check() -> dict[str, Any]:
     with get_connection() as conn:
         docs_count = conn.execute("SELECT COUNT(*) FROM documents").fetchone()[0]
