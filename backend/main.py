@@ -216,6 +216,8 @@ OTP_MAX_ATTEMPTS = 5
 
 
 def _get_email_otp_provider() -> str:
+    if (os.getenv("BREVO_API_KEY") or "").strip():
+        return "brevo"
     if (os.getenv("RESEND_API_KEY") or "").strip():
         return "resend"
     if (os.getenv("SMTP_USER") or "").strip() and (os.getenv("SMTP_PASS") or "").strip():
@@ -262,6 +264,47 @@ def _send_otp_email(to_email: str, code: str, recipient_name: str = "") -> None:
         "<p style='margin:16px 0 0;font-size:12px;color:#747067;'>This code expires in 10 minutes. If you didn't request this, you can safely ignore this email.</p>"
         "</div>"
     )
+
+    if provider == "brevo":
+        api_key = (os.getenv("BREVO_API_KEY") or "").strip()
+        raw_sender = (os.getenv("OTP_FROM_EMAIL") or os.getenv("SMTP_USER") or "").strip()
+        # Extract bare email if formatted as "Name <email@domain>"
+        angle_match = re.search(r"<([^>]+)>", raw_sender)
+        sender_email = (angle_match.group(1) if angle_match else raw_sender).strip()
+        if not sender_email:
+            raise RuntimeError("Set OTP_FROM_EMAIL (or SMTP_USER) to your verified Brevo sender email.")
+        payload = json.dumps(
+            {
+                "sender": {"name": "PEC-SAARTHI", "email": sender_email},
+                "to": [{"email": to_email, "name": recipient_name.strip() or to_email}],
+                "subject": subject,
+                "textContent": plain_body,
+                "htmlContent": html_body,
+            }
+        ).encode("utf-8")
+        req = urllib.request.Request(
+            "https://api.brevo.com/v3/smtp/email",
+            data=payload,
+            headers={
+                "api-key": api_key,
+                "Content-Type": "application/json",
+                "Accept": "application/json",
+                "User-Agent": "PEC-SAARTHI/1.0",
+            },
+            method="POST",
+        )
+        try:
+            with urllib.request.urlopen(req, timeout=12) as resp:
+                if resp.status >= 400:
+                    raise RuntimeError(f"Brevo API returned HTTP {resp.status}")
+        except urllib.error.HTTPError as exc:
+            err_body = exc.read().decode("utf-8", errors="replace")[:300]
+            print(f"[OTP][brevo] HTTP {exc.code}: {err_body}", flush=True)
+            raise RuntimeError("Could not send verification email via Brevo.") from exc
+        except Exception as exc:
+            print(f"[OTP][brevo] error: {exc}", flush=True)
+            raise RuntimeError("Could not send verification email via Brevo.") from exc
+        return
 
     if provider == "resend":
         api_key = (os.getenv("RESEND_API_KEY") or "").strip()
