@@ -1,23 +1,190 @@
-"""SQLite database helpers for PEC-SAARTHI."""
+"""Database helpers for PEC-SAARTHI (PostgreSQL via DATABASE_URL with SQLite fallback)."""
 
 from __future__ import annotations
 
 import json
+import os
+import re
 import sqlite3
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
 
+try:
+    import psycopg
+except ImportError:  # pragma: no cover - optional when running local SQLite only
+    psycopg = None  # type: ignore[assignment]
+
 BACKEND_DIR = Path(__file__).resolve().parent
 DB_PATH = BACKEND_DIR / "pec_saarthi.db"
 UPLOADS_DIR = BACKEND_DIR / "uploads"
+
+DB_INTEGRITY_ERRORS: tuple[type[BaseException], ...] = (
+    (sqlite3.IntegrityError, psycopg.IntegrityError)
+    if psycopg is not None
+    else (sqlite3.IntegrityError,)
+)
+
+_INSERT_OR_IGNORE_RE = re.compile(r"\bINSERT\s+OR\s+IGNORE\s+INTO\b", re.IGNORECASE)
+
+
+def _get_database_url() -> str:
+    raw = (os.getenv("DATABASE_URL") or "").strip()
+    if raw.startswith("postgres://"):
+        return "postgresql://" + raw[len("postgres://") :]
+    return raw
+
+
+def is_postgres() -> bool:
+    url = _get_database_url()
+    return bool(url.startswith("postgresql://") and psycopg is not None)
+
+
+def get_db_engine_name() -> str:
+    return "postgresql" if is_postgres() else "sqlite"
 
 
 def utc_now_iso() -> str:
     return datetime.now(timezone.utc).isoformat(timespec="seconds")
 
 
-def get_connection() -> sqlite3.Connection:
+class _CompatRow(dict):
+    """Row wrapper supporting both dict key access (row['col']) and positional index (row[0])."""
+
+    def __init__(self, columns: list[str], values: tuple[Any, ...]):
+        super().__init__(zip(columns, values))
+        self._values = tuple(values)
+
+    def __getitem__(self, key: Any) -> Any:
+        if isinstance(key, (int, slice)):
+            return self._values[key]
+        return super().__getitem__(key)
+
+
+def _translate_sql_for_postgres(sql: str) -> str:
+    """Convert SQLite-style '?' placeholders and 'INSERT OR IGNORE' into PostgreSQL SQL."""
+    converted_chars: list[str] = []
+    in_single = False
+    i = 0
+    n = len(sql)
+    while i < n:
+        ch = sql[i]
+        if ch == "'":
+            converted_chars.append(ch)
+            if in_single and i + 1 < n and sql[i + 1] == "'":
+                converted_chars.append("'")
+                i += 2
+                continue
+            in_single = not in_single
+        elif ch == "?" and not in_single:
+            converted_chars.append("%s")
+        else:
+            converted_chars.append(ch)
+        i += 1
+    out = "".join(converted_chars)
+
+    if _INSERT_OR_IGNORE_RE.search(out):
+        out = _INSERT_OR_IGNORE_RE.sub("INSERT INTO", out, count=1)
+        stripped = out.rstrip()
+        has_semi = stripped.endswith(";")
+        body = stripped[:-1].rstrip() if has_semi else stripped
+        if "ON CONFLICT" not in body.upper():
+            body = f"{body} ON CONFLICT DO NOTHING"
+        out = f"{body};" if has_semi else body
+    return out
+
+
+class _CompatCursor:
+    """Cursor wrapper returning _CompatRow instances for PostgreSQL queries."""
+
+    def __init__(self, cur: Any):
+        self._cur = cur
+
+    @property
+    def rowcount(self) -> int:
+        return int(getattr(self._cur, "rowcount", -1))
+
+    def _columns(self) -> list[str]:
+        desc = self._cur.description
+        if not desc:
+            return []
+        return [col.name if hasattr(col, "name") else col[0] for col in desc]
+
+    def fetchone(self) -> _CompatRow | None:
+        row = self._cur.fetchone()
+        if row is None:
+            return None
+        return _CompatRow(self._columns(), row)
+
+    def fetchall(self) -> list[_CompatRow]:
+        rows = self._cur.fetchall()
+        if not rows:
+            return []
+        cols = self._columns()
+        return [_CompatRow(cols, r) for r in rows]
+
+
+class _CompatPostgresConn:
+    """Lightweight sqlite3.Connection-compatible wrapper around psycopg.Connection."""
+
+    def __init__(self, raw_conn: Any):
+        self._conn = raw_conn
+
+    def execute(self, sql: str, params: Any = None) -> _CompatCursor:
+        pg_sql = _translate_sql_for_postgres(sql)
+        cur = self._conn.cursor()
+        if params is None:
+            cur.execute(pg_sql)
+        else:
+            cur.execute(pg_sql, tuple(params) if not isinstance(params, dict) else params)
+        return _CompatCursor(cur)
+
+    def executemany(self, sql: str, seq_of_params: Any) -> _CompatCursor:
+        pg_sql = _translate_sql_for_postgres(sql)
+        cur = self._conn.cursor()
+        cur.executemany(pg_sql, seq_of_params)
+        return _CompatCursor(cur)
+
+    def executescript(self, script: str) -> None:
+        cur = self._conn.cursor()
+        for stmt in script.split(";"):
+            cleaned = stmt.strip()
+            if cleaned:
+                cur.execute(_translate_sql_for_postgres(cleaned))
+
+    def commit(self) -> None:
+        self._conn.commit()
+
+    def rollback(self) -> None:
+        self._conn.rollback()
+
+    def close(self) -> None:
+        self._conn.close()
+
+    def __enter__(self) -> _CompatPostgresConn:
+        return self
+
+    def __exit__(self, exc_type: Any, exc: Any, tb: Any) -> None:
+        try:
+            if exc_type is not None:
+                self._conn.rollback()
+            else:
+                self._conn.commit()
+        finally:
+            self._conn.close()
+
+
+def get_connection() -> Any:
+    url = _get_database_url()
+    if url.startswith("postgresql://"):
+        if psycopg is None:
+            raise RuntimeError(
+                "DATABASE_URL is set to PostgreSQL, but 'psycopg' is not installed. "
+                "Install psycopg[binary] from backend/requirements.txt."
+            )
+        raw_conn = psycopg.connect(url, autocommit=False)
+        return _CompatPostgresConn(raw_conn)
+
     conn = sqlite3.connect(DB_PATH, check_same_thread=False)
     conn.row_factory = sqlite3.Row
     conn.execute("PRAGMA foreign_keys = ON;")
@@ -128,7 +295,17 @@ def init_db() -> None:
                 roll_no TEXT DEFAULT '',
                 year TEXT NOT NULL DEFAULT '1st Year',
                 branch TEXT NOT NULL DEFAULT 'CSE',
+                email_verified INTEGER NOT NULL DEFAULT 0 CHECK (email_verified IN (0, 1)),
                 created_at TEXT NOT NULL
+            );
+
+            CREATE TABLE IF NOT EXISTS email_otps (
+                email TEXT PRIMARY KEY,
+                code_hash TEXT NOT NULL,
+                salt TEXT NOT NULL,
+                expires_at TEXT NOT NULL,
+                attempts INTEGER NOT NULL DEFAULT 0,
+                last_sent_at TEXT NOT NULL
             );
 
             CREATE TABLE IF NOT EXISTS community_notes (
@@ -150,7 +327,9 @@ def init_db() -> None:
                 ON community_notes (year, branch, subject_code, doc_type);
             """
         )
-        _migrate_documents_source_type(conn)
+        if not is_postgres():
+            _migrate_documents_source_type(conn)
+        _migrate_users_email_verified(conn)
         _seed_community_notes_if_empty(conn)
         conn.commit()
 
@@ -328,15 +507,22 @@ def save_room_message(
     snapshot_url: str | None = None,
     created_at: str | None = None,
 ) -> None:
-    """Persist a room chat or @Saarthi message cleanly in SQLite."""
+    """Persist a room chat or @Saarthi message cleanly in SQLite or PostgreSQL."""
     code = (room_code or "").strip().upper()
     ts = created_at or utc_now_iso()
     with get_connection() as conn:
         conn.execute(
             """
-            INSERT OR REPLACE INTO room_messages
+            INSERT INTO room_messages
                 (id, room_code, sender, is_ai, text, snapshot_url, created_at)
             VALUES (?, ?, ?, ?, ?, ?, ?)
+            ON CONFLICT(id) DO UPDATE SET
+                room_code = excluded.room_code,
+                sender = excluded.sender,
+                is_ai = excluded.is_ai,
+                text = excluded.text,
+                snapshot_url = excluded.snapshot_url,
+                created_at = excluded.created_at
             """,
             (msg_id, code, sender, 1 if is_ai else 0, text, snapshot_url or "", ts),
         )
@@ -402,7 +588,9 @@ def get_room_shared_summary(room_code: str) -> dict[str, Any] | None:
         return None
 
 
-def format_user_row(row: sqlite3.Row) -> dict[str, Any]:
+def format_user_row(row: Any) -> dict[str, Any]:
+    keys = row.keys() if hasattr(row, "keys") else ()
+    email_verified = bool(row["email_verified"]) if "email_verified" in keys else False
     return {
         "id": row["id"],
         "name": row["name"],
@@ -410,6 +598,7 @@ def format_user_row(row: sqlite3.Row) -> dict[str, Any]:
         "rollNo": row["roll_no"] or "",
         "year": row["year"] or "1st Year",
         "branch": row["branch"] or "CSE",
+        "emailVerified": email_verified,
         "createdAt": row["created_at"],
     }
 
@@ -423,24 +612,37 @@ def create_user(
     roll_no: str = "",
     year: str = "1st Year",
     branch: str = "CSE",
+    email_verified: bool = False,
 ) -> dict[str, Any]:
-    """Insert a new user record into SQLite and return the public user dict."""
+    """Insert a new user record and return the public user dict."""
     now = utc_now_iso()
     clean_email = email.strip().lower()
     with get_connection() as conn:
         conn.execute(
             """
-            INSERT INTO users (id, name, email, password_hash, salt, roll_no, year, branch, created_at)
-            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+            INSERT INTO users
+                (id, name, email, password_hash, salt, roll_no, year, branch, email_verified, created_at)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
             """,
-            (user_id, name.strip(), clean_email, password_hash, salt, roll_no.strip(), year, branch, now),
+            (
+                user_id,
+                name.strip(),
+                clean_email,
+                password_hash,
+                salt,
+                roll_no.strip(),
+                year,
+                branch,
+                1 if email_verified else 0,
+                now,
+            ),
         )
         conn.commit()
         row = conn.execute("SELECT * FROM users WHERE id = ?", (user_id,)).fetchone()
     return format_user_row(row)
 
 
-def get_user_by_email(email: str) -> sqlite3.Row | None:
+def get_user_by_email(email: str) -> Any | None:
     clean_email = (email or "").strip().lower()
     if not clean_email:
         return None
@@ -448,11 +650,80 @@ def get_user_by_email(email: str) -> sqlite3.Row | None:
         return conn.execute("SELECT * FROM users WHERE email = ?", (clean_email,)).fetchone()
 
 
-def get_user_by_id(user_id: str) -> sqlite3.Row | None:
+def get_user_by_id(user_id: str) -> Any | None:
     if not user_id:
         return None
     with get_connection() as conn:
         return conn.execute("SELECT * FROM users WHERE id = ?", (user_id,)).fetchone()
+
+
+def upsert_email_otp(
+    email: str,
+    code_hash: str,
+    salt: str,
+    expires_at: str,
+    last_sent_at: str,
+) -> None:
+    """Store or replace a hashed 6-digit email verification OTP."""
+    clean_email = (email or "").strip().lower()
+    with get_connection() as conn:
+        conn.execute(
+            """
+            INSERT INTO email_otps (email, code_hash, salt, expires_at, attempts, last_sent_at)
+            VALUES (?, ?, ?, ?, 0, ?)
+            ON CONFLICT(email) DO UPDATE SET
+                code_hash = excluded.code_hash,
+                salt = excluded.salt,
+                expires_at = excluded.expires_at,
+                attempts = 0,
+                last_sent_at = excluded.last_sent_at
+            """,
+            (clean_email, code_hash, salt, expires_at, last_sent_at),
+        )
+        conn.commit()
+
+
+def get_email_otp(email: str) -> Any | None:
+    clean_email = (email or "").strip().lower()
+    if not clean_email:
+        return None
+    with get_connection() as conn:
+        return conn.execute("SELECT * FROM email_otps WHERE email = ?", (clean_email,)).fetchone()
+
+
+def increment_email_otp_attempts(email: str) -> int:
+    clean_email = (email or "").strip().lower()
+    with get_connection() as conn:
+        conn.execute(
+            "UPDATE email_otps SET attempts = attempts + 1 WHERE email = ?",
+            (clean_email,),
+        )
+        conn.commit()
+        row = conn.execute("SELECT attempts FROM email_otps WHERE email = ?", (clean_email,)).fetchone()
+    return int(row["attempts"]) if row else 0
+
+
+def delete_email_otp(email: str) -> None:
+    clean_email = (email or "").strip().lower()
+    if not clean_email:
+        return
+    with get_connection() as conn:
+        conn.execute("DELETE FROM email_otps WHERE email = ?", (clean_email,))
+        conn.commit()
+
+
+def _migrate_users_email_verified(conn: Any) -> None:
+    """Safely add email_verified column on existing SQLite or PostgreSQL databases."""
+    if is_postgres():
+        conn.execute(
+            "ALTER TABLE users ADD COLUMN IF NOT EXISTS email_verified INTEGER NOT NULL DEFAULT 0"
+        )
+        return
+    cols = [row["name"] for row in conn.execute("PRAGMA table_info(users)").fetchall()]
+    if "email_verified" not in cols:
+        conn.execute(
+            "ALTER TABLE users ADD COLUMN email_verified INTEGER NOT NULL DEFAULT 0"
+        )
 
 
 def _migrate_documents_source_type(conn: sqlite3.Connection) -> None:

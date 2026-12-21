@@ -9,10 +9,16 @@ import json
 import os
 import re
 import secrets
+import smtplib
 import sqlite3
+import ssl
 import time
+import urllib.error
+import urllib.request
 import uuid
 from contextlib import asynccontextmanager
+from datetime import datetime, timedelta, timezone
+from email.message import EmailMessage
 from pathlib import Path
 from typing import Any, Optional
 
@@ -38,10 +44,12 @@ from ai_engine import (
 )
 from database import (
     BACKEND_DIR,
+    DB_INTEGRITY_ERRORS,
     UPLOADS_DIR,
     count_page_embeddings,
     create_community_note,
     create_user,
+    delete_email_otp,
     delete_embeddings_for_doc,
     format_block_row,
     format_document_meta,
@@ -49,10 +57,14 @@ from database import (
     format_user_row,
     get_community_note,
     get_connection,
+    get_db_engine_name,
+    get_email_otp,
     get_user_by_email,
     get_user_by_id,
+    increment_email_otp_attempts,
     init_db,
     list_community_notes,
+    upsert_email_otp,
     upvote_community_note,
     utc_now_iso,
 )
@@ -198,7 +210,132 @@ def _validate_strong_password(password: str) -> Optional[str]:
     return None
 
 
+OTP_EXPIRY_SECONDS = 600  # 10 minutes
+OTP_RESEND_COOLDOWN_SECONDS = 30
+OTP_MAX_ATTEMPTS = 5
+
+
+def _get_email_otp_provider() -> str:
+    if (os.getenv("RESEND_API_KEY") or "").strip():
+        return "resend"
+    if (os.getenv("SMTP_USER") or "").strip() and (os.getenv("SMTP_PASS") or "").strip():
+        return "smtp"
+    return ""
+
+
+def _is_email_otp_configured() -> bool:
+    return bool(_get_email_otp_provider())
+
+
+def _hash_otp_code(code: str, salt: Optional[str] = None) -> tuple[str, str]:
+    use_salt = salt or secrets.token_hex(12)
+    digest = hashlib.sha256(f"{use_salt}:{code.strip()}".encode("utf-8")).hexdigest()
+    return digest, use_salt
+
+
+def _verify_otp_code(code: str, expected_hash: str, salt: str) -> bool:
+    actual, _ = _hash_otp_code(code, salt)
+    return hmac.compare_digest(actual, expected_hash)
+
+
+def _send_otp_email(to_email: str, code: str, recipient_name: str = "") -> None:
+    provider = _get_email_otp_provider()
+    if not provider:
+        raise RuntimeError("No email OTP provider is configured.")
+
+    greeting = f"Hi {recipient_name.strip()}," if recipient_name.strip() else "Hi there,"
+    subject = f"{code} is your PEC-SAARTHI verification code"
+    plain_body = (
+        f"{greeting}\n\n"
+        f"Your PEC-SAARTHI email verification code is: {code}\n\n"
+        f"This code expires in 10 minutes. If you didn't request this, you can safely ignore this email.\n\n"
+        f"— PEC-SAARTHI · Punjab Engineering College"
+    )
+    html_body = (
+        "<div style='font-family:Inter,Segoe UI,Arial,sans-serif;max-width:480px;margin:0 auto;padding:24px;"
+        "border:1px solid #e5e2dc;border-radius:14px;background:#faf9f5;color:#191918;'>"
+        "<div style='font-size:13px;font-weight:700;letter-spacing:0.06em;color:#cc785c;'>PEC-SAARTHI</div>"
+        f"<h2 style='margin:10px 0 8px;font-size:20px;'>Verify your email</h2>"
+        f"<p style='margin:0 0 16px;font-size:14px;color:#4f4c46;'>{greeting} Enter this 6-digit code to finish creating your PEC-SAARTHI account:</p>"
+        f"<div style='font-family:monospace;font-size:30px;font-weight:700;letter-spacing:0.28em;text-align:center;"
+        f"padding:14px 18px;border-radius:12px;background:#ffffff;border:1px solid #e5e2dc;color:#191918;'>{code}</div>"
+        "<p style='margin:16px 0 0;font-size:12px;color:#747067;'>This code expires in 10 minutes. If you didn't request this, you can safely ignore this email.</p>"
+        "</div>"
+    )
+
+    if provider == "resend":
+        api_key = (os.getenv("RESEND_API_KEY") or "").strip()
+        from_addr = (os.getenv("OTP_FROM_EMAIL") or "PEC-SAARTHI <onboarding@resend.dev>").strip()
+        payload = json.dumps(
+            {
+                "from": from_addr,
+                "to": [to_email],
+                "subject": subject,
+                "text": plain_body,
+                "html": html_body,
+            }
+        ).encode("utf-8")
+        req = urllib.request.Request(
+            "https://api.resend.com/emails",
+            data=payload,
+            headers={
+                "Authorization": f"Bearer {api_key}",
+                "Content-Type": "application/json",
+                "User-Agent": "PEC-SAARTHI/1.0",
+            },
+            method="POST",
+        )
+        try:
+            with urllib.request.urlopen(req, timeout=12) as resp:
+                if resp.status >= 400:
+                    raise RuntimeError(f"Resend API returned HTTP {resp.status}")
+        except urllib.error.HTTPError as exc:
+            err_body = exc.read().decode("utf-8", errors="replace")[:300]
+            print(f"[OTP][resend] HTTP {exc.code}: {err_body}", flush=True)
+            raise RuntimeError("Could not send verification email via Resend.") from exc
+        except Exception as exc:
+            print(f"[OTP][resend] error: {exc}", flush=True)
+            raise RuntimeError("Could not send verification email via Resend.") from exc
+        return
+
+    # SMTP provider (Gmail App Password or any SMTP server)
+    smtp_host = (os.getenv("SMTP_HOST") or "smtp.gmail.com").strip()
+    smtp_port = int((os.getenv("SMTP_PORT") or "587").strip())
+    smtp_user = (os.getenv("SMTP_USER") or "").strip()
+    smtp_pass = (os.getenv("SMTP_PASS") or "").strip()
+    from_addr = (os.getenv("OTP_FROM_EMAIL") or f"PEC-SAARTHI <{smtp_user}>").strip()
+
+    msg = EmailMessage()
+    msg["Subject"] = subject
+    msg["From"] = from_addr
+    msg["To"] = to_email
+    msg.set_content(plain_body)
+    msg.add_alternative(html_body, subtype="html")
+
+    try:
+        if smtp_port == 465:
+            context = ssl.create_default_context()
+            with smtplib.SMTP_SSL(smtp_host, smtp_port, timeout=12, context=context) as server:
+                server.login(smtp_user, smtp_pass)
+                server.send_message(msg)
+        else:
+            with smtplib.SMTP(smtp_host, smtp_port, timeout=12) as server:
+                server.ehlo()
+                server.starttls(context=ssl.create_default_context())
+                server.ehlo()
+                server.login(smtp_user, smtp_pass)
+                server.send_message(msg)
+    except Exception as exc:
+        print(f"[OTP][smtp] error ({smtp_host}:{smtp_port}): {exc}", flush=True)
+        raise RuntimeError("Could not send verification email via SMTP.") from exc
+
+
 # ==================== Pydantic Schemas ====================
+class AuthSendOtpRequest(BaseModel):
+    email: str = Field(..., min_length=3)
+    name: str = ""
+
+
 class AuthSignupRequest(BaseModel):
     name: str = Field(..., min_length=1)
     email: str = Field(..., min_length=3)
@@ -206,6 +343,7 @@ class AuthSignupRequest(BaseModel):
     rollNo: str = ""
     year: str = "1st Year"
     branch: str = "CSE"
+    otpCode: str = ""
 
 
 class AuthLoginRequest(BaseModel):
@@ -306,13 +444,16 @@ def root() -> dict[str, str]:
 
 @app.api_route("/api/health", methods=["GET", "HEAD"])
 def health_check() -> dict[str, Any]:
+    db_engine = get_db_engine_name()
     with get_connection() as conn:
         docs_count = conn.execute("SELECT COUNT(*) FROM documents").fetchone()[0]
     return {
         "status": "ok",
+        "database": db_engine,
+        "email_otp_configured": _is_email_otp_configured(),
         "gemini_configured": _is_gemini_configured(),
         "gemini_model": get_gemini_model(),
-        "rag_engine": f"{EMBED_MODEL} + sqlite-cosine",
+        "rag_engine": f"{EMBED_MODEL} + {db_engine}-cosine",
         "cached_page_vectors": count_page_embeddings(),
         "documents_count": int(docs_count),
     }
@@ -767,6 +908,66 @@ def toggle_pyq(pyq_id: str, payload: Optional[PyqToggleBody] = None) -> dict[str
 
 
 # ==================== Authentication ====================
+@app.get("/api/auth/config")
+def auth_config() -> dict[str, Any]:
+    return {
+        "otpEnabled": _is_email_otp_configured(),
+        "provider": _get_email_otp_provider() or "none",
+        "database": get_db_engine_name(),
+    }
+
+
+@app.post("/api/auth/send-otp")
+def auth_send_otp(payload: AuthSendOtpRequest) -> dict[str, Any]:
+    email = payload.email.strip().lower()
+    if not _is_valid_email(email):
+        raise HTTPException(status_code=400, detail="Please enter a valid email address.")
+    if get_user_by_email(email) is not None:
+        raise HTTPException(
+            status_code=409,
+            detail="An account with this email already exists. Please sign in instead.",
+        )
+    if not _is_email_otp_configured():
+        raise HTTPException(
+            status_code=503,
+            detail="Email OTP delivery is not configured on the server yet.",
+        )
+
+    now_dt = datetime.now(timezone.utc)
+    existing = get_email_otp(email)
+    if existing and existing["last_sent_at"]:
+        try:
+            last_dt = datetime.fromisoformat(existing["last_sent_at"])
+            if last_dt.tzinfo is None:
+                last_dt = last_dt.replace(tzinfo=timezone.utc)
+            elapsed = (now_dt - last_dt).total_seconds()
+            if elapsed < OTP_RESEND_COOLDOWN_SECONDS:
+                wait_sec = max(1, int(OTP_RESEND_COOLDOWN_SECONDS - elapsed + 0.99))
+                raise HTTPException(
+                    status_code=429,
+                    detail=f"Please wait {wait_sec}s before requesting a new code.",
+                )
+        except ValueError:
+            pass
+
+    code = f"{secrets.randbelow(1_000_000):06d}"
+    code_hash, salt = _hash_otp_code(code)
+    expires_at = (now_dt + timedelta(seconds=OTP_EXPIRY_SECONDS)).isoformat(timespec="seconds")
+    last_sent_at = now_dt.isoformat(timespec="seconds")
+
+    try:
+        _send_otp_email(email, code, payload.name)
+    except RuntimeError as exc:
+        raise HTTPException(status_code=502, detail=str(exc))
+
+    upsert_email_otp(email, code_hash, salt, expires_at, last_sent_at)
+    return {
+        "sent": True,
+        "expiresInSeconds": OTP_EXPIRY_SECONDS,
+        "cooldownSeconds": OTP_RESEND_COOLDOWN_SECONDS,
+    }
+
+
 @app.post("/api/auth/signup")
 def auth_signup(payload: AuthSignupRequest) -> dict[str, Any]:
     name = payload.name.strip()
@@ -781,6 +982,51 @@ def auth_signup(payload: AuthSignupRequest) -> dict[str, Any]:
     if get_user_by_email(email) is not None:
         raise HTTPException(status_code=409, detail="An account with this email already exists.")
 
+    otp_verified = False
+    if _is_email_otp_configured():
+        submitted_code = (payload.otpCode or "").strip()
+        if not re.fullmatch(r"\d{6}", submitted_code):
+            raise HTTPException(
+                status_code=400,
+                detail="Please enter the 6-digit verification code sent to your email.",
+            )
+        otp_row = get_email_otp(email)
+        if not otp_row:
+            raise HTTPException(
+                status_code=400,
+                detail="Verification code not found or expired. Please request a new code.",
+            )
+        if int(otp_row["attempts"]) >= OTP_MAX_ATTEMPTS:
+            raise HTTPException(
+                status_code=429,
+                detail="Too many incorrect attempts. Please request a new verification code.",
+            )
+        try:
+            exp_dt = datetime.fromisoformat(otp_row["expires_at"])
+            if exp_dt.tzinfo is None:
+                exp_dt = exp_dt.replace(tzinfo=timezone.utc)
+            if datetime.now(timezone.utc) > exp_dt:
+                delete_email_otp(email)
+                raise HTTPException(
+                    status_code=400,
+                    detail="Verification code expired. Please request a new code.",
+                )
+        except ValueError:
+            pass
+
+        if not _verify_otp_code(submitted_code, otp_row["code_hash"], otp_row["salt"]):
+            attempts = increment_email_otp_attempts(email)
+            remaining = max(0, OTP_MAX_ATTEMPTS - attempts)
+            detail = (
+                "Incorrect verification code. Too many failed attempts — please request a new code."
+                if remaining == 0
+                else f"Incorrect verification code. {remaining} attempt(s) left."
+            )
+            raise HTTPException(status_code=400, detail=detail)
+
+        delete_email_otp(email)
+        otp_verified = True
+
     pw_hash, salt = _hash_password(payload.password)
     user_id = f"usr-{uuid.uuid4().hex[:12]}"
     try:
@@ -793,8 +1039,9 @@ def auth_signup(payload: AuthSignupRequest) -> dict[str, Any]:
             roll_no=payload.rollNo or "",
             year=payload.year or "1st Year",
             branch=payload.branch or "CSE",
+            email_verified=otp_verified,
         )
-    except sqlite3.IntegrityError:
+    except DB_INTEGRITY_ERRORS:
         raise HTTPException(status_code=409, detail="An account with this email already exists.")
 
     token = _create_session_token(user["id"], user["email"])

@@ -293,13 +293,37 @@ export function getRoomWsUrl(
   return `${WS_BASE}/ws/room/${encodeURIComponent(roomCode)}?${params.toString()}`;
 }
 
-export async function authSignup({ name, email, password, rollNo = '', year = '1st Year', branch = 'CSE' }) {
+export function authConfig() {
+  return requestJson('/api/auth/config', { method: 'GET' }, 5000);
+}
+
+export function authSendOtp({ email, name = '' }) {
+  return requestJson(
+    '/api/auth/send-otp',
+    {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ email, name }),
+    },
+    15000
+  );
+}
+
+export async function authSignup({
+  name,
+  email,
+  password,
+  rollNo = '',
+  year = '1st Year',
+  branch = 'CSE',
+  otpCode = '',
+}) {
   const data = await requestJson(
     '/api/auth/signup',
     {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ name, email, password, rollNo, year, branch }),
+      body: JSON.stringify({ name, email, password, rollNo, year, branch, otpCode }),
     },
     10000
   );

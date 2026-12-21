@@ -7,11 +7,14 @@ import {
   AlertCircle,
   Loader2,
   ArrowRight,
+  ArrowLeft,
   Check,
   Circle,
+  ShieldCheck,
+  RotateCw,
 } from 'lucide-react';
 import SaarthiLogo from './SaarthiLogo';
-import { authLogin, authSignup } from '../api/client';
+import { authConfig, authLogin, authSendOtp, authSignup } from '../api/client';
 import { useApp } from '../context/AppContext';
 import { PEC_BRANCHES } from '../data/pecStudyData';
 
@@ -74,16 +77,37 @@ export default function AuthModal() {
   );
   const [error, setError] = useState('');
   const [submitting, setSubmitting] = useState(false);
+  const [otpEnabled, setOtpEnabled] = useState(false);
+  const [otpStep, setOtpStep] = useState(false);
+  const [otpCode, setOtpCode] = useState('');
+  const [otpNotice, setOtpNotice] = useState('');
+  const [resendCooldown, setResendCooldown] = useState(0);
+  const [resending, setResending] = useState(false);
 
   useEffect(() => {
     if (authModalOpen) {
       setTab(authModalMode || 'login');
       setError('');
       setPassword('');
+      setOtpStep(false);
+      setOtpCode('');
+      setOtpNotice('');
+      setResendCooldown(0);
       setYear(profile.year || '1st Year');
       setBranch(PEC_BRANCHES.includes(profile.branch) ? profile.branch : 'CSE');
+      authConfig()
+        .then((cfg) => setOtpEnabled(Boolean(cfg?.otpEnabled)))
+        .catch(() => setOtpEnabled(false));
     }
   }, [authModalOpen, authModalMode, profile.year, profile.branch]);
+
+  useEffect(() => {
+    if (resendCooldown <= 0) return undefined;
+    const timer = setInterval(() => {
+      setResendCooldown((prev) => (prev <= 1 ? 0 : prev - 1));
+    }, 1000);
+    return () => clearInterval(timer);
+  }, [resendCooldown]);
 
   useEffect(() => {
     if (!authModalOpen) return undefined;
@@ -102,6 +126,22 @@ export default function AuthModal() {
   }));
   const passedCount = passwordChecks.filter((r) => r.met).length;
   const strength = getPasswordStrength(passedCount);
+
+  async function handleResendOtp() {
+    const cleanEmail = email.trim().toLowerCase();
+    if (!cleanEmail || resendCooldown > 0 || resending) return;
+    setError('');
+    setResending(true);
+    try {
+      const res = await authSendOtp({ email: cleanEmail, name: name.trim() });
+      setResendCooldown(res?.cooldownSeconds || 30);
+      setOtpNotice(`New 6-digit code sent to ${cleanEmail}`);
+    } catch (err) {
+      setError(err?.message || 'Could not resend verification code.');
+    } finally {
+      setResending(false);
+    }
+  }
 
   async function handleSubmit(e) {
     e.preventDefault();
@@ -123,6 +163,25 @@ export default function AuthModal() {
         );
         return;
       }
+      if (otpEnabled && !otpStep) {
+        setSubmitting(true);
+        try {
+          const res = await authSendOtp({ email: cleanEmail, name: name.trim() });
+          setOtpStep(true);
+          setOtpCode('');
+          setResendCooldown(res?.cooldownSeconds || 30);
+          setOtpNotice(`We sent a 6-digit verification code to ${cleanEmail}`);
+        } catch (err) {
+          setError(err?.message || 'Unable to send verification code.');
+        } finally {
+          setSubmitting(false);
+        }
+        return;
+      }
+      if (otpEnabled && otpStep && !/^\d{6}$/.test(otpCode.trim())) {
+        setError('Please enter the 6-digit verification code from your email.');
+        return;
+      }
     } else if (password.length < 1) {
       setError('Please enter your password.');
       return;
@@ -139,6 +198,7 @@ export default function AuthModal() {
               rollNo: rollNo.trim(),
               year,
               branch,
+              otpCode: otpEnabled ? otpCode.trim() : '',
             })
           : await authLogin({ email: cleanEmail, password });
 
@@ -199,6 +259,8 @@ export default function AuthModal() {
               onClick={() => {
                 setTab('login');
                 setError('');
+                setOtpStep(false);
+                setOtpNotice('');
               }}
               className={`rounded-lg py-1.5 text-[12.5px] font-medium transition-colors ${
                 tab === 'login'
@@ -213,6 +275,8 @@ export default function AuthModal() {
               onClick={() => {
                 setTab('signup');
                 setError('');
+                setOtpStep(false);
+                setOtpNotice('');
               }}
               className={`rounded-lg py-1.5 text-[12.5px] font-medium transition-colors ${
                 tab === 'signup'
@@ -232,160 +296,214 @@ export default function AuthModal() {
           )}
 
           <form onSubmit={handleSubmit} noValidate className="mt-4 space-y-3.5">
-            {tab === 'signup' && (
-              <div>
-                <label className="mb-1 block text-[12px] font-medium text-[var(--text-secondary)]">
-                  Full Name
-                </label>
-                <div className="relative">
-                  <User className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-[var(--text-muted)]" />
+            {tab === 'signup' && otpEnabled && otpStep ? (
+              <div className="space-y-3.5">
+                <div className="flex items-start gap-2.5 rounded-xl border border-emerald-500/30 bg-emerald-500/10 px-3.5 py-2.5 text-[12.5px] text-emerald-700 dark:text-emerald-300">
+                  <ShieldCheck className="mt-0.5 h-4 w-4 shrink-0" />
+                  <span>{otpNotice || `We sent a 6-digit code to ${email.trim().toLowerCase()}`}</span>
+                </div>
+
+                <div>
+                  <label className="mb-1.5 block text-[12px] font-medium text-[var(--text-secondary)]">
+                    6-Digit Verification Code
+                  </label>
                   <input
                     type="text"
-                    value={name}
-                    onChange={(e) => setName(e.target.value)}
-                    placeholder="Enter your name"
-                    autoComplete="name"
-                    className="w-full rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-elevated)] py-2.5 pl-9 pr-3.5 text-[13.5px] text-[var(--text-primary)] placeholder-[var(--text-muted)] outline-none focus:border-[var(--accent)]"
+                    inputMode="numeric"
+                    autoComplete="one-time-code"
+                    maxLength={6}
+                    autoFocus
+                    value={otpCode}
+                    onChange={(e) => setOtpCode(e.target.value.replace(/\D/g, '').slice(0, 6))}
+                    placeholder="000000"
+                    className="w-full rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-4 py-3 text-center font-mono text-[22px] font-semibold tracking-[0.42em] text-[var(--text-primary)] placeholder-[var(--text-muted)]/40 outline-none focus:border-[var(--accent)]"
                   />
                 </div>
-              </div>
-            )}
 
-            <div>
-              <label className="mb-1 block text-[12px] font-medium text-[var(--text-secondary)]">
-                Email
-              </label>
-              <div className="relative">
-                <Mail className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-[var(--text-muted)]" />
-                <input
-                  type="email"
-                  value={email}
-                  onChange={(e) => setEmail(e.target.value)}
-                  onBlur={() => setEmail((prev) => prev.trim().toLowerCase())}
-                  placeholder="you@pec.edu.in"
-                  autoComplete="email"
-                  className="w-full rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-elevated)] py-2.5 pl-9 pr-3.5 text-[13.5px] text-[var(--text-primary)] placeholder-[var(--text-muted)] outline-none focus:border-[var(--accent)]"
-                />
+                <div className="flex items-center justify-between text-[12px]">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setOtpStep(false);
+                      setOtpCode('');
+                      setError('');
+                    }}
+                    className="inline-flex items-center gap-1 text-[var(--text-muted)] transition-colors hover:text-[var(--text-primary)]"
+                  >
+                    <ArrowLeft className="h-3.5 w-3.5" />
+                    Change email
+                  </button>
+                  <button
+                    type="button"
+                    disabled={resendCooldown > 0 || resending}
+                    onClick={handleResendOtp}
+                    className="inline-flex items-center gap-1 font-medium text-[var(--accent)] transition-opacity hover:opacity-80 disabled:cursor-not-allowed disabled:opacity-50"
+                  >
+                    <RotateCw className={`h-3.5 w-3.5 ${resending ? 'animate-spin' : ''}`} />
+                    {resendCooldown > 0 ? `Resend in ${resendCooldown}s` : 'Resend code'}
+                  </button>
+                </div>
               </div>
-              {tab === 'signup' && (
-                <p className="mt-1 text-[11px] text-[var(--text-muted)]">
-                  Email OTP verification coming soon
-                </p>
-              )}
-            </div>
-
-            <div>
-              <label className="mb-1 block text-[12px] font-medium text-[var(--text-secondary)]">
-                Password
-              </label>
-              <div className="relative">
-                <Lock className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-[var(--text-muted)]" />
-                <input
-                  type="password"
-                  value={password}
-                  onChange={(e) => setPassword(e.target.value)}
-                  placeholder={
-                    tab === 'signup' ? 'Create a strong password' : 'Enter your password'
-                  }
-                  autoComplete={tab === 'signup' ? 'new-password' : 'current-password'}
-                  className="w-full rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-elevated)] py-2.5 pl-9 pr-3.5 text-[13.5px] text-[var(--text-primary)] placeholder-[var(--text-muted)] outline-none focus:border-[var(--accent)]"
-                />
-              </div>
-
-              {tab === 'signup' && (
-                <div className="mt-2 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-sidebar)]/60 p-2.5">
-                  <div className="flex items-center justify-between gap-2">
-                    <div className="grid flex-1 grid-cols-5 gap-1">
-                      {PASSWORD_RULES.map((rule, idx) => (
-                        <span
-                          key={rule.id}
-                          className={`h-1.5 rounded-full transition-colors ${
-                            password.length > 0 && idx < passedCount
-                              ? strength.color
-                              : 'bg-[var(--border-subtle)]'
-                          }`}
-                        />
-                      ))}
+            ) : (
+              <>
+                {tab === 'signup' && (
+                  <div>
+                    <label className="mb-1 block text-[12px] font-medium text-[var(--text-secondary)]">
+                      Full Name
+                    </label>
+                    <div className="relative">
+                      <User className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-[var(--text-muted)]" />
+                      <input
+                        type="text"
+                        value={name}
+                        onChange={(e) => setName(e.target.value)}
+                        placeholder="Enter your name"
+                        autoComplete="name"
+                        className="w-full rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-elevated)] py-2.5 pl-9 pr-3.5 text-[13.5px] text-[var(--text-primary)] placeholder-[var(--text-muted)] outline-none focus:border-[var(--accent)]"
+                      />
                     </div>
-                    <span
-                      className={`shrink-0 text-[10.5px] font-medium ${
-                        password.length > 0 ? strength.text : 'text-[var(--text-muted)]'
-                      }`}
-                    >
-                      {password.length > 0 ? strength.label : 'Strength'}
-                    </span>
+                  </div>
+                )}
+
+                <div>
+                  <label className="mb-1 block text-[12px] font-medium text-[var(--text-secondary)]">
+                    Email
+                  </label>
+                  <div className="relative">
+                    <Mail className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-[var(--text-muted)]" />
+                    <input
+                      type="email"
+                      value={email}
+                      onChange={(e) => setEmail(e.target.value)}
+                      onBlur={() => setEmail((prev) => prev.trim().toLowerCase())}
+                      placeholder="you@pec.edu.in"
+                      autoComplete="email"
+                      className="w-full rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-elevated)] py-2.5 pl-9 pr-3.5 text-[13.5px] text-[var(--text-primary)] placeholder-[var(--text-muted)] outline-none focus:border-[var(--accent)]"
+                    />
+                  </div>
+                  {tab === 'signup' && (
+                    <p className="mt-1 text-[11px] text-[var(--text-muted)]">
+                      {otpEnabled
+                        ? "We'll send a 6-digit verification code to this email"
+                        : 'Email OTP activates automatically once mail provider is configured'}
+                    </p>
+                  )}
+                </div>
+
+                <div>
+                  <label className="mb-1 block text-[12px] font-medium text-[var(--text-secondary)]">
+                    Password
+                  </label>
+                  <div className="relative">
+                    <Lock className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-[var(--text-muted)]" />
+                    <input
+                      type="password"
+                      value={password}
+                      onChange={(e) => setPassword(e.target.value)}
+                      placeholder={
+                        tab === 'signup' ? 'Create a strong password' : 'Enter your password'
+                      }
+                      autoComplete={tab === 'signup' ? 'new-password' : 'current-password'}
+                      className="w-full rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-elevated)] py-2.5 pl-9 pr-3.5 text-[13.5px] text-[var(--text-primary)] placeholder-[var(--text-muted)] outline-none focus:border-[var(--accent)]"
+                    />
                   </div>
 
-                  <ul className="mt-2 grid grid-cols-2 gap-x-2 gap-y-1">
-                    {passwordChecks.map((rule) => (
-                      <li
-                        key={rule.id}
-                        className={`flex items-center gap-1.5 text-[11px] transition-colors ${
-                          rule.met
-                            ? 'text-emerald-600 dark:text-emerald-400'
-                            : 'text-[var(--text-muted)]'
-                        }`}
-                      >
-                        {rule.met ? (
-                          <Check className="h-3 w-3 shrink-0" />
-                        ) : (
-                          <Circle className="h-2.5 w-2.5 shrink-0 opacity-60" />
-                        )}
-                        <span className="truncate">{rule.label}</span>
-                      </li>
-                    ))}
-                  </ul>
-                </div>
-              )}
-            </div>
+                  {tab === 'signup' && (
+                    <div className="mt-2 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-sidebar)]/60 p-2.5">
+                      <div className="flex items-center justify-between gap-2">
+                        <div className="grid flex-1 grid-cols-5 gap-1">
+                          {PASSWORD_RULES.map((rule, idx) => (
+                            <span
+                              key={rule.id}
+                              className={`h-1.5 rounded-full transition-colors ${
+                                password.length > 0 && idx < passedCount
+                                  ? strength.color
+                                  : 'bg-[var(--border-subtle)]'
+                              }`}
+                            />
+                          ))}
+                        </div>
+                        <span
+                          className={`shrink-0 text-[10.5px] font-medium ${
+                            password.length > 0 ? strength.text : 'text-[var(--text-muted)]'
+                          }`}
+                        >
+                          {password.length > 0 ? strength.label : 'Strength'}
+                        </span>
+                      </div>
 
-            {tab === 'signup' && (
-              <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
-                <div>
-                  <label className="mb-1 block text-[11.5px] font-medium text-[var(--text-secondary)]">
-                    Roll No.
-                  </label>
-                  <input
-                    type="text"
-                    value={rollNo}
-                    onChange={(e) => setRollNo(e.target.value)}
-                    placeholder="Optional"
-                    className="w-full rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-3 py-2 font-mono text-[12.5px] text-[var(--text-primary)] placeholder-[var(--text-muted)] outline-none focus:border-[var(--accent)]"
-                  />
+                      <ul className="mt-2 grid grid-cols-2 gap-x-2 gap-y-1">
+                        {passwordChecks.map((rule) => (
+                          <li
+                            key={rule.id}
+                            className={`flex items-center gap-1.5 text-[11px] transition-colors ${
+                              rule.met
+                                ? 'text-emerald-600 dark:text-emerald-400'
+                                : 'text-[var(--text-muted)]'
+                            }`}
+                          >
+                            {rule.met ? (
+                              <Check className="h-3 w-3 shrink-0" />
+                            ) : (
+                              <Circle className="h-2.5 w-2.5 shrink-0 opacity-60" />
+                            )}
+                            <span className="truncate">{rule.label}</span>
+                          </li>
+                        ))}
+                      </ul>
+                    </div>
+                  )}
                 </div>
-                <div>
-                  <label className="mb-1 block text-[11.5px] font-medium text-[var(--text-secondary)]">
-                    Year
-                  </label>
-                  <select
-                    value={year}
-                    onChange={(e) => setYear(e.target.value)}
-                    className="w-full rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-2.5 py-2 text-[12.5px] text-[var(--text-primary)] outline-none focus:border-[var(--accent)]"
-                  >
-                    {YEARS.map((y) => (
-                      <option key={y} value={y}>
-                        {y}
-                      </option>
-                    ))}
-                  </select>
-                </div>
-                <div>
-                  <label className="mb-1 block text-[11.5px] font-medium text-[var(--text-secondary)]">
-                    Branch
-                  </label>
-                  <select
-                    value={branch}
-                    onChange={(e) => setBranch(e.target.value)}
-                    className="w-full rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-2.5 py-2 text-[12.5px] text-[var(--text-primary)] outline-none focus:border-[var(--accent)]"
-                  >
-                    {PEC_BRANCHES.map((b) => (
-                      <option key={b} value={b}>
-                        {b}
-                      </option>
-                    ))}
-                  </select>
-                </div>
-              </div>
+
+                {tab === 'signup' && (
+                  <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
+                    <div>
+                      <label className="mb-1 block text-[11.5px] font-medium text-[var(--text-secondary)]">
+                        Roll No.
+                      </label>
+                      <input
+                        type="text"
+                        value={rollNo}
+                        onChange={(e) => setRollNo(e.target.value)}
+                        placeholder="Optional"
+                        className="w-full rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-3 py-2 font-mono text-[12.5px] text-[var(--text-primary)] placeholder-[var(--text-muted)] outline-none focus:border-[var(--accent)]"
+                      />
+                    </div>
+                    <div>
+                      <label className="mb-1 block text-[11.5px] font-medium text-[var(--text-secondary)]">
+                        Year
+                      </label>
+                      <select
+                        value={year}
+                        onChange={(e) => setYear(e.target.value)}
+                        className="w-full rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-2.5 py-2 text-[12.5px] text-[var(--text-primary)] outline-none focus:border-[var(--accent)]"
+                      >
+                        {YEARS.map((y) => (
+                          <option key={y} value={y}>
+                            {y}
+                          </option>
+                        ))}
+                      </select>
+                    </div>
+                    <div>
+                      <label className="mb-1 block text-[11.5px] font-medium text-[var(--text-secondary)]">
+                        Branch
+                      </label>
+                      <select
+                        value={branch}
+                        onChange={(e) => setBranch(e.target.value)}
+                        className="w-full rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-2.5 py-2 text-[12.5px] text-[var(--text-primary)] outline-none focus:border-[var(--accent)]"
+                      >
+                        {PEC_BRANCHES.map((b) => (
+                          <option key={b} value={b}>
+                            {b}
+                          </option>
+                        ))}
+                      </select>
+                    </div>
+                  </div>
+                )}
+              </>
             )}
 
             <button
@@ -396,11 +514,21 @@ export default function AuthModal() {
               {submitting ? (
                 <>
                   <Loader2 className="h-4 w-4 animate-spin" />
-                  {tab === 'signup' ? 'Creating account...' : 'Signing in...'}
+                  {tab === 'signup'
+                    ? otpEnabled && !otpStep
+                      ? 'Sending verification code...'
+                      : 'Creating account...'
+                    : 'Signing in...'}
                 </>
               ) : (
                 <>
-                  {tab === 'signup' ? 'Create Account' : 'Sign In'}
+                  {tab === 'signup'
+                    ? otpEnabled
+                      ? otpStep
+                        ? 'Verify & Create Account'
+                        : 'Send Verification Code'
+                      : 'Create Account'
+                    : 'Sign In'}
                   <ArrowRight className="h-4 w-4" />
                 </>
               )}
