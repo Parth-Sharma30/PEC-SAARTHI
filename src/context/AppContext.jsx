@@ -28,6 +28,8 @@ const VALID_VIEWS = new Set([
   'settings',
 ]);
 
+const VALID_MOODS = new Set(['warm', 'creative', 'minimal', 'astral']);
+
 function toFiniteNumber(val, fallback, min = -Infinity, max = Infinity) {
   const num = Number(val);
   if (!Number.isFinite(num)) return fallback;
@@ -351,6 +353,8 @@ export function createSeedState() {
     cgpaHistory: buildCgpaHistory(DEFAULT_PROFILE.currentCgpa, DEFAULT_PROFILE.targetCgpa),
     cgpaBoostLog: [],
     theme: 'light',
+    studyMood: 'warm',
+    astralTrailEnabled: true,
     activeView: 'dashboard',
     sidebarOpen: true,
     examRadarOpen: false,
@@ -454,6 +458,9 @@ function loadPersistedState() {
       },
       // Always honor explicit values if present, otherwise use clean defaults
       theme: parsed.theme === 'dark' || parsed.theme === 'light' ? parsed.theme : 'light',
+      studyMood: VALID_MOODS.has(parsed.studyMood) ? parsed.studyMood : 'warm',
+      astralTrailEnabled:
+        typeof parsed.astralTrailEnabled === 'boolean' ? parsed.astralTrailEnabled : true,
       sidebarOpen: typeof parsed.sidebarOpen === 'boolean' ? parsed.sidebarOpen : true,
       examRadarOpen: typeof parsed.examRadarOpen === 'boolean' ? parsed.examRadarOpen : false,
     };
@@ -616,6 +623,12 @@ export function AppProvider({ children }) {
     }
   }, [state.theme]);
 
+  useEffect(() => {
+    if (typeof document !== 'undefined') {
+      document.documentElement.setAttribute('data-mood', state.studyMood || 'warm');
+    }
+  }, [state.studyMood]);
+
   const setTheme = useCallback((nextTheme) => {
     setState((prev) => ({
       ...prev,
@@ -627,6 +640,22 @@ export function AppProvider({ children }) {
     setState((prev) => ({
       ...prev,
       theme: prev.theme === 'dark' ? 'light' : 'dark',
+    }));
+  }, []);
+
+  const setStudyMood = useCallback((nextMood) => {
+    const resolved = VALID_MOODS.has(nextMood) ? nextMood : 'warm';
+    setState((prev) => ({
+      ...prev,
+      studyMood: resolved,
+      theme: resolved === 'astral' && prev.studyMood !== 'astral' ? 'dark' : prev.theme,
+    }));
+  }, []);
+
+  const toggleAstralTrail = useCallback(() => {
+    setState((prev) => ({
+      ...prev,
+      astralTrailEnabled: !prev.astralTrailEnabled,
     }));
   }, []);
 
@@ -1354,6 +1383,8 @@ export function AppProvider({ children }) {
       setActiveView,
       setTheme,
       toggleTheme,
+      setStudyMood,
+      toggleAstralTrail,
       setSidebarOpen,
       toggleSidebar,
       setExamRadarOpen,
@@ -1394,6 +1425,8 @@ export function AppProvider({ children }) {
       setActiveView,
       setTheme,
       toggleTheme,
+      setStudyMood,
+      toggleAstralTrail,
       setSidebarOpen,
       toggleSidebar,
       setExamRadarOpen,

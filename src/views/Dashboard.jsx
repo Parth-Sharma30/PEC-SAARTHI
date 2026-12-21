@@ -1,6 +1,38 @@
 import { useMemo, useState } from 'react';
-import { AlertTriangle, ArrowRight, Check, ShieldCheck } from 'lucide-react';
+import { AlertTriangle, ArrowRight, Check, ShieldCheck, Sparkles } from 'lucide-react';
 import { useApp } from '../context/AppContext';
+
+const STUDY_MOODS = [
+  {
+    id: 'warm',
+    label: 'Warm',
+    name: 'Terracotta',
+    swatch: '#C2410C',
+    hint: 'Signature paper & charcoal',
+  },
+  {
+    id: 'creative',
+    label: 'Creative',
+    name: 'Plum',
+    swatch: '#8E3B63',
+    hint: 'Editorial plum journal',
+  },
+  {
+    id: 'minimal',
+    label: 'Minimal',
+    name: 'Graphite',
+    swatch: '#52525B',
+    hint: 'Clean monochrome focus',
+  },
+  {
+    id: 'astral',
+    label: 'Astral',
+    name: 'Starlight',
+    swatch: 'linear-gradient(135deg, #0B132B, #8AB4FF)',
+    hint: 'Live night sky & stardust trail',
+    special: true,
+  },
+];
 import { getDefaultSemesterForYear } from '../data/pecStudyData';
 
 const SEM1_PYQ_ALERTS = {
@@ -47,10 +79,22 @@ export default function Dashboard() {
     todayBlocks,
     personalFiles,
     attendance = {},
+    studyMood = 'warm',
+    setStudyMood,
+    astralTrailEnabled = true,
+    toggleAstralTrail,
     toggleBlock,
     openStudyTopic,
     setActiveView,
   } = useApp();
+
+  const activeMoodMeta = STUDY_MOODS.find((m) => m.id === studyMood) || STUDY_MOODS[0];
+
+  function handleCardSpotlight(e) {
+    const rect = e.currentTarget.getBoundingClientRect();
+    e.currentTarget.style.setProperty('--mx', `${e.clientX - rect.left}px`);
+    e.currentTarget.style.setProperty('--my', `${e.clientY - rect.top}px`);
+  }
 
   const [query, setQuery] = useState('');
 
@@ -294,8 +338,71 @@ export default function Dashboard() {
         </button>
       )}
 
+      {/* 1.75 Study Mood Selector (Dashboard-only, keeps topbar clean) */}
+      <section
+        onMouseMove={handleCardSpotlight}
+        className="saarthi-spotlight flex flex-col gap-3 rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-card)] px-4 py-3.5 transition-colors sm:flex-row sm:items-center sm:justify-between"
+      >
+        <div className="min-w-0">
+          <div className="flex items-center gap-2">
+            <span className="text-[12.5px] font-semibold text-[var(--text-primary)]">
+              Study Mood
+            </span>
+            {studyMood === 'astral' && (
+              <button
+                type="button"
+                onClick={toggleAstralTrail}
+                className={`inline-flex items-center gap-1 rounded-full border px-2 py-0.5 text-[10.5px] font-medium transition-colors ${
+                  astralTrailEnabled
+                    ? 'border-[var(--accent)]/40 bg-[var(--accent-soft)] text-[var(--accent)]'
+                    : 'border-[var(--border-subtle)] bg-[var(--bg-elevated)] text-[var(--text-muted)]'
+                }`}
+              >
+                <Sparkles className="h-2.5 w-2.5" />
+                Stardust: {astralTrailEnabled ? 'ON' : 'OFF'}
+              </button>
+            )}
+          </div>
+          <p className="mt-0.5 text-[11.5px] text-[var(--text-muted)]">
+            {activeMoodMeta.label} · {activeMoodMeta.name} — {activeMoodMeta.hint}
+          </p>
+        </div>
+
+        <div className="flex flex-wrap items-center gap-1.5">
+          {STUDY_MOODS.map((mood) => {
+            const isActive = studyMood === mood.id;
+            return (
+              <button
+                key={mood.id}
+                type="button"
+                onClick={() => setStudyMood(mood.id)}
+                aria-pressed={isActive}
+                className={`inline-flex items-center gap-2 rounded-xl border px-3 py-1.5 text-[12px] transition-all active:scale-[0.98] ${
+                  isActive
+                    ? 'border-[var(--accent)] bg-[var(--accent-soft)] font-medium text-[var(--text-primary)]'
+                    : 'border-[var(--border-subtle)] bg-[var(--bg-app)]/70 text-[var(--text-secondary)] hover:border-[var(--border-strong)] hover:text-[var(--text-primary)]'
+                }`}
+              >
+                <span
+                  aria-hidden="true"
+                  className="h-3 w-3 shrink-0 rounded-[4px] border border-black/15 dark:border-white/20"
+                  style={{ background: mood.swatch }}
+                />
+                <span>
+                  {mood.special ? '✦ ' : ''}
+                  {mood.label}
+                </span>
+              </button>
+            );
+          })}
+        </div>
+      </section>
+
       {/* 2. Minimalist Hairline-Divided 3-Column Metrics Strip */}
-      <section className="grid grid-cols-1 divide-y divide-[var(--border-subtle)] overflow-hidden rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-card)] sm:grid-cols-3 sm:divide-x sm:divide-y-0">
+      <section
+        onMouseMove={handleCardSpotlight}
+        className="saarthi-spotlight grid grid-cols-1 divide-y divide-[var(--border-subtle)] overflow-hidden rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-card)] sm:grid-cols-3 sm:divide-x sm:divide-y-0"
+      >
         <button
           type="button"
           onClick={() => setActiveView('cgpa-roadmap')}

@@ -30,6 +30,7 @@ import {
 } from 'lucide-react';
 import SaarthiLogo from './SaarthiLogo';
 import ExamRadarDrawer from './ExamRadarDrawer';
+import AstralSkyCanvas from './AstralSkyCanvas';
 import { useApp } from '../context/AppContext';
 import { getDefaultSemesterForYear } from '../data/pecStudyData';
 
@@ -89,7 +90,22 @@ export default function Layout({ children }) {
   } = useApp();
 
   const [trackerOpen, setTrackerOpen] = useState(false);
+  const [scrollPct, setScrollPct] = useState(0);
   const popoverRef = useRef(null);
+  const mainScrollRef = useRef(null);
+
+  useEffect(() => {
+    setScrollPct(0);
+    if (mainScrollRef.current) {
+      mainScrollRef.current.scrollTop = 0;
+    }
+  }, [activeView]);
+
+  function handleMainScroll(e) {
+    const el = e.currentTarget;
+    const max = el.scrollHeight - el.clientHeight;
+    setScrollPct(max > 0 ? Math.min(100, Math.max(0, (el.scrollTop / max) * 100)) : 0);
+  }
 
   useEffect(() => {
     if (!trackerOpen) return;
@@ -123,7 +139,9 @@ export default function Layout({ children }) {
   }
 
   return (
-    <div className="relative flex h-screen w-full overflow-hidden bg-[var(--bg-app)] text-[var(--text-primary)] transition-colors duration-200">
+    <>
+      <AstralSkyCanvas />
+      <div className="saarthi-shell-bg relative z-[1] flex h-screen w-full overflow-hidden bg-[var(--bg-app)] text-[var(--text-primary)] transition-colors duration-200">
       {/* Mobile / Tablet Backdrop for Left Sidebar */}
       {sidebarOpen && (
         <div
@@ -584,8 +602,20 @@ export default function Layout({ children }) {
           </div>
         </header>
 
+        {/* Hairline Scroll Progress Bar */}
+        <div aria-hidden="true" className="h-[2px] w-full shrink-0 bg-transparent">
+          <div
+            className="h-full bg-[var(--accent)] transition-[width] duration-75 ease-out"
+            style={{ width: `${scrollPct}%` }}
+          />
+        </div>
+
         {/* Main Scrollable Content Area */}
-        <main className="flex-1 overflow-y-auto overflow-x-hidden bg-[var(--bg-app)] pb-20 transition-colors md:pb-0">
+        <main
+          ref={mainScrollRef}
+          onScroll={handleMainScroll}
+          className="saarthi-shell-bg flex-1 overflow-y-auto overflow-x-hidden bg-[var(--bg-app)] pb-20 transition-colors md:pb-0"
+        >
           <div className="mx-auto w-full max-w-6xl px-4 py-5 sm:px-7 sm:py-6">{children}</div>
         </main>
       </div>
@@ -659,8 +689,11 @@ export default function Layout({ children }) {
         <div className="flex h-full w-[min(340px,100vw)] flex-col lg:w-[340px]">
           {/* Drawer Header */}
           <div className="flex h-14 shrink-0 items-center justify-between border-b border-[var(--border-subtle)] px-4">
-            <div className="flex items-center gap-2">
-              <span className="h-1.5 w-1.5 rounded-full bg-[var(--accent)]" />
+            <div className="flex items-center gap-2.5">
+              <span className="saarthi-radar-badge" aria-hidden="true">
+                <span className="saarthi-radar-sweep" />
+                <span className="saarthi-radar-dot" />
+              </span>
               <h2 className="font-serif text-[15.5px] font-semibold text-[var(--text-primary)]">
                 Exam Radar
               </h2>
@@ -694,6 +727,7 @@ export default function Layout({ children }) {
           <ExamRadarDrawer />
         </div>
       </aside>
-    </div>
+      </div>
+    </>
   );
 }

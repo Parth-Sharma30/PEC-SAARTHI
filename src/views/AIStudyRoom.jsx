@@ -415,6 +415,18 @@ function useSpeechOutput() {
   return { supported, speakingId, toggleSpeak, stopSpeaking };
 }
 
+function SoundWaveBars({ className = '' }) {
+  return (
+    <span className={`saarthi-sound-wave ${className}`} aria-hidden="true">
+      <span />
+      <span />
+      <span />
+      <span />
+      <span />
+    </span>
+  );
+}
+
 /* -------------------- Sub-Card: Borderless Conversational AI Flow -------------------- */
 function ChatReplyBubble({
   text,
@@ -507,7 +519,7 @@ function ChatReplyBubble({
               >
                 {isSpeaking ? (
                   <>
-                    <VolumeX className="h-3.5 w-3.5" />
+                    <SoundWaveBars />
                     <span>Stop</span>
                   </>
                 ) : (
@@ -622,7 +634,7 @@ function ExplanationCard({
             >
               {isSpeaking ? (
                 <>
-                  <VolumeX className="h-3.5 w-3.5" />
+                  <SoundWaveBars />
                   <span>Stop</span>
                 </>
               ) : (
@@ -2774,8 +2786,8 @@ export default function AIStudyRoom() {
 
             {isListening && (
               <>
-                <span className="inline-flex items-center gap-1.5 rounded-full border border-[var(--accent)]/35 bg-[var(--accent-soft)] px-3 py-1 text-[11.5px] font-medium text-[var(--accent)]">
-                  <span className="h-1.5 w-1.5 animate-pulse rounded-full bg-[var(--accent)]" />
+                <span className="inline-flex items-center gap-2 rounded-full border border-[var(--accent)]/35 bg-[var(--accent-soft)] px-3 py-1 text-[11.5px] font-medium text-[var(--accent)]">
+                  <SoundWaveBars />
                   Listening...
                 </span>
                 <button
@@ -2894,11 +2906,11 @@ export default function AIStudyRoom() {
             aria-pressed={isListening}
             className={`flex h-9 w-9 shrink-0 items-center justify-center rounded-xl transition-colors ${
               isListening
-                ? 'bg-[var(--accent-soft)] text-[var(--accent)]'
+                ? 'border border-[var(--accent)]/40 bg-[var(--accent-soft)] text-[var(--accent)]'
                 : 'text-[var(--text-muted)] hover:bg-[var(--bg-elevated)] hover:text-[var(--text-primary)]'
             }`}
           >
-            {isListening ? <MicOff className="h-4 w-4" /> : <Mic className="h-4 w-4" />}
+            {isListening ? <SoundWaveBars /> : <Mic className="h-4 w-4" />}
           </button>
 
           <button
