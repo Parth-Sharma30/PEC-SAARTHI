@@ -157,14 +157,52 @@ def _decode_session_token(token: str) -> Optional[dict[str, Any]]:
         return None
 
 
-_EMAIL_RE = re.compile(r"^[^@\s]+@[^@\s]+\.[^@\s]+$")
+_EMAIL_RE = re.compile(
+    r"^[a-z0-9.!#$%&'*+/=?^_`{|}~-]+@"
+    r"[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?"
+    r"(?:\.[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?)*"
+    r"\.[a-z]{2,}$",
+    re.IGNORECASE,
+)
+_SPECIAL_CHAR_RE = re.compile(r"[^A-Za-z0-9\s]")
+
+
+def _is_valid_email(raw_email: str) -> bool:
+    email = (raw_email or "").strip().lower()
+    if len(email) < 3 or len(email) > 254:
+        return False
+    if ".." in email:
+        return False
+    if email.count("@") != 1:
+        return False
+    local, domain = email.split("@", 1)
+    if not local or len(local) > 64 or local.startswith(".") or local.endswith("."):
+        return False
+    if not domain or domain.startswith(".") or domain.endswith("."):
+        return False
+    return bool(_EMAIL_RE.match(email))
+
+
+def _validate_strong_password(password: str) -> Optional[str]:
+    pw = password or ""
+    if len(pw) < 8:
+        return "Password must be at least 8 characters long."
+    if not re.search(r"[A-Z]", pw):
+        return "Password must include at least one uppercase letter."
+    if not re.search(r"[a-z]", pw):
+        return "Password must include at least one lowercase letter."
+    if not re.search(r"\d", pw):
+        return "Password must include at least one number."
+    if not _SPECIAL_CHAR_RE.search(pw):
+        return "Password must include at least one special character (!@#$%^&*...)."
+    return None
 
 
 # ==================== Pydantic Schemas ====================
 class AuthSignupRequest(BaseModel):
     name: str = Field(..., min_length=1)
     email: str = Field(..., min_length=3)
-    password: str = Field(..., min_length=6)
+    password: str = Field(..., min_length=1)
     rollNo: str = ""
     year: str = "1st Year"
     branch: str = "CSE"
@@ -735,10 +773,11 @@ def auth_signup(payload: AuthSignupRequest) -> dict[str, Any]:
     email = payload.email.strip().lower()
     if not name:
         raise HTTPException(status_code=400, detail="Please enter your full name.")
-    if not _EMAIL_RE.match(email):
+    if not _is_valid_email(email):
         raise HTTPException(status_code=400, detail="Please enter a valid email address.")
-    if len(payload.password) < 6:
-        raise HTTPException(status_code=400, detail="Password must be at least 6 characters.")
+    pw_error = _validate_strong_password(payload.password)
+    if pw_error:
+        raise HTTPException(status_code=400, detail=pw_error)
     if get_user_by_email(email) is not None:
         raise HTTPException(status_code=409, detail="An account with this email already exists.")
 
@@ -765,6 +804,8 @@ def auth_signup(payload: AuthSignupRequest) -> dict[str, Any]:
 @app.post("/api/auth/login")
 def auth_login(payload: AuthLoginRequest) -> dict[str, Any]:
     email = payload.email.strip().lower()
+    if not _is_valid_email(email):
+        raise HTTPException(status_code=400, detail="Please enter a valid email address.")
     row = get_user_by_email(email)
     if not row or not _verify_password(payload.password, row["password_hash"], row["salt"]):
         raise HTTPException(status_code=401, detail="Invalid email or password.")

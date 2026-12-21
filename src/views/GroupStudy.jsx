@@ -7,8 +7,16 @@ import {
   Check,
   Pen,
   Eraser,
+  Minus,
+  MoveUpRight,
+  Square,
+  Circle,
+  Type,
   Undo2,
+  Redo2,
   Trash2,
+  Maximize2,
+  Minimize2,
   UploadCloud,
   FileText,
   ListChecks,
@@ -151,6 +159,8 @@ function buildInitialMessages(room) {
 }
 
 /* ==================== Tab 1: HTML5 Whiteboard ==================== */
+const SHAPE_TOOLS = new Set(['line', 'arrow', 'rect', 'ellipse']);
+
 function WhiteboardTab({
   theme,
   subjectCode,
@@ -163,13 +173,20 @@ function WhiteboardTab({
 }) {
   const canvasRef = useRef(null);
   const containerRef = useRef(null);
+  const textInputRef = useRef(null);
   const isDrawingRef = useRef(false);
   const strokesRef = useRef([]);
+  const redoStackRef = useRef([]);
+  const committedDraftIdRef = useRef(null);
   const isDarkRef = useRef(theme === 'dark');
 
-  const [tool, setTool] = useState('pen'); // 'pen' | 'eraser'
+  const [tool, setTool] = useState('pen'); // 'pen' | 'eraser' | 'line' | 'arrow' | 'rect' | 'ellipse' | 'text'
   const [inkKey, setInkKey] = useState('ink'); // 'ink' | 'terracotta' | 'cobalt' | 'forest'
   const [strokeCount, setStrokeCount] = useState(0);
+  const [redoCount, setRedoCount] = useState(0);
+  const [isFullscreen, setIsFullscreen] = useState(false);
+  const [useCssFullscreen, setUseCssFullscreen] = useState(false);
+  const [textDraft, setTextDraft] = useState(null); // { x, y, px, py, value, colorKey, color }
 
   const isDark = theme === 'dark';
   isDarkRef.current = isDark;
@@ -191,6 +208,133 @@ function WhiteboardTab({
     return found ? found.hex : isDarkRef.current ? '#ECEAE4' : '#191918';
   }
 
+  function resolveItemPaint(item) {
+    return item.colorKey === 'ink'
+      ? isDarkRef.current
+        ? '#ECEAE4'
+        : '#191918'
+      : item.color || (isDarkRef.current ? '#ECEAE4' : '#191918');
+  }
+
+  function drawStrokeItem(ctx, stroke, width, height) {
+    if (!stroke) return;
+    ctx.lineCap = 'round';
+    ctx.lineJoin = 'round';
+
+    if (stroke.tool === 'text') {
+      if (!stroke.point || !stroke.text) return;
+      ctx.globalCompositeOperation = 'source-over';
+      ctx.fillStyle = resolveItemPaint(stroke);
+      const fontSize = stroke.fontSize || 16;
+      ctx.font = `500 ${fontSize}px Inter, system-ui, -apple-system, BlinkMacSystemFont, sans-serif`;
+      ctx.textBaseline = 'top';
+      const lines = String(stroke.text).split('\n');
+      const x = stroke.point.x * width;
+      const y = stroke.point.y * height;
+      const lineHeight = fontSize * 1.3;
+      lines.forEach((line, idx) => {
+        ctx.fillText(line, x, y + idx * lineHeight);
+      });
+      return;
+    }
+
+    if (SHAPE_TOOLS.has(stroke.tool)) {
+      if (!stroke.start || !stroke.end) return;
+      const x1 = stroke.start.x * width;
+      const y1 = stroke.start.y * height;
+      const x2 = stroke.end.x * width;
+      const y2 = stroke.end.y * height;
+      ctx.globalCompositeOperation = 'source-over';
+      ctx.strokeStyle = resolveItemPaint(stroke);
+      ctx.lineWidth = stroke.width || 2.5;
+
+      if (stroke.tool === 'line') {
+        ctx.beginPath();
+        ctx.moveTo(x1, y1);
+        ctx.lineTo(x2, y2);
+        ctx.stroke();
+        return;
+      }
+
+      if (stroke.tool === 'arrow') {
+        const dx = x2 - x1;
+        const dy = y2 - y1;
+        const len = Math.hypot(dx, dy);
+        ctx.beginPath();
+        ctx.moveTo(x1, y1);
+        ctx.lineTo(x2, y2);
+        ctx.stroke();
+        if (len > 4) {
+          const angle = Math.atan2(dy, dx);
+          const headLen = Math.min(16, Math.max(8, len * 0.25));
+          const spread = Math.PI / 6;
+          ctx.beginPath();
+          ctx.moveTo(
+            x2 - headLen * Math.cos(angle - spread),
+            y2 - headLen * Math.sin(angle - spread)
+          );
+          ctx.lineTo(x2, y2);
+          ctx.lineTo(
+            x2 - headLen * Math.cos(angle + spread),
+            y2 - headLen * Math.sin(angle + spread)
+          );
+          ctx.stroke();
+        }
+        return;
+      }
+
+      if (stroke.tool === 'rect') {
+        const rx = Math.min(x1, x2);
+        const ry = Math.min(y1, y2);
+        const rw = Math.abs(x2 - x1);
+        const rh = Math.abs(y2 - y1);
+        ctx.beginPath();
+        if (typeof ctx.roundRect === 'function') {
+          ctx.roundRect(rx, ry, rw, rh, Math.min(6, rw / 4, rh / 4));
+        } else {
+          ctx.rect(rx, ry, rw, rh);
+        }
+        ctx.stroke();
+        return;
+      }
+
+      if (stroke.tool === 'ellipse') {
+        const cx = (x1 + x2) / 2;
+        const cy = (y1 + y2) / 2;
+        const rx = Math.abs(x2 - x1) / 2;
+        const ry = Math.abs(y2 - y1) / 2;
+        ctx.beginPath();
+        ctx.ellipse(cx, cy, Math.max(0.5, rx), Math.max(0.5, ry), 0, 0, Math.PI * 2);
+        ctx.stroke();
+        return;
+      }
+    }
+
+    if (!stroke.points || stroke.points.length === 0) return;
+    ctx.beginPath();
+    if (stroke.tool === 'eraser') {
+      ctx.globalCompositeOperation = 'destination-out';
+      ctx.strokeStyle = 'rgba(0,0,0,1)';
+      ctx.lineWidth = stroke.width || 24;
+    } else {
+      ctx.globalCompositeOperation = 'source-over';
+      ctx.strokeStyle = resolveItemPaint(stroke);
+      ctx.lineWidth = stroke.width || 2.5;
+    }
+
+    const first = stroke.points[0];
+    ctx.moveTo(first.x * width, first.y * height);
+    if (stroke.points.length === 1) {
+      ctx.lineTo(first.x * width + 0.1, first.y * height + 0.1);
+    } else {
+      for (let i = 1; i < stroke.points.length; i += 1) {
+        const p = stroke.points[i];
+        ctx.lineTo(p.x * width, p.y * height);
+      }
+    }
+    ctx.stroke();
+  }
+
   function redrawCanvas() {
     const canvas = canvasRef.current;
     if (!canvas) return;
@@ -205,43 +349,14 @@ function WhiteboardTab({
     ctx.clearRect(0, 0, width, height);
 
     strokesRef.current.forEach((stroke) => {
-      if (!stroke.points || stroke.points.length === 0) return;
-      ctx.beginPath();
-      ctx.lineCap = 'round';
-      ctx.lineJoin = 'round';
-      if (stroke.tool === 'eraser') {
-        ctx.globalCompositeOperation = 'destination-out';
-        ctx.strokeStyle = 'rgba(0,0,0,1)';
-        ctx.lineWidth = stroke.width || 22;
-      } else {
-        ctx.globalCompositeOperation = 'source-over';
-        ctx.strokeStyle =
-          stroke.colorKey === 'ink'
-            ? isDarkRef.current
-              ? '#ECEAE4'
-              : '#191918'
-            : stroke.color;
-        ctx.lineWidth = stroke.width || 2.5;
-      }
-
-      const first = stroke.points[0];
-      ctx.moveTo(first.x * width, first.y * height);
-      if (stroke.points.length === 1) {
-        ctx.lineTo(first.x * width + 0.1, first.y * height + 0.1);
-      } else {
-        for (let i = 1; i < stroke.points.length; i += 1) {
-          const p = stroke.points[i];
-          ctx.lineTo(p.x * width, p.y * height);
-        }
-      }
-      ctx.stroke();
+      drawStrokeItem(ctx, stroke, width, height);
     });
 
     ctx.globalCompositeOperation = 'source-over';
     ctx.restore();
   }
 
-  // Size canvas cleanly to container with HiDPI support across window resize & sidebar collapse
+  // Size canvas cleanly to container with HiDPI support across window resize, sidebar collapse & fullscreen
   useEffect(() => {
     const container = containerRef.current;
     const canvas = canvasRef.current;
@@ -268,9 +383,9 @@ function WhiteboardTab({
       ro.disconnect();
       window.removeEventListener('resize', syncSize);
     };
-  }, []);
+  }, [isFullscreen, useCssFullscreen]);
 
-  // Re-render strokes immediately when theme flips so adaptive ink updates
+  // Re-render strokes & shapes immediately when theme flips so adaptive ink updates
   useEffect(() => {
     redrawCanvas();
   }, [isDark]);
@@ -291,28 +406,262 @@ function WhiteboardTab({
     redrawCanvas();
   }, [incomingStroke]);
 
+  // Focus inline floating text editor when opened
+  useEffect(() => {
+    if (!textDraft) return undefined;
+    const id = requestAnimationFrame(() => {
+      textInputRef.current?.focus();
+    });
+    return () => cancelAnimationFrame(id);
+  }, [textDraft?.x, textDraft?.y]);
+
+  // Track native Fullscreen API changes
+  useEffect(() => {
+    function onFsChange() {
+      const fsEl =
+        document.fullscreenElement || document.webkitFullscreenElement || null;
+      const active = fsEl === containerRef.current;
+      if (active) {
+        setIsFullscreen(true);
+        setUseCssFullscreen(false);
+      } else if (!useCssFullscreen) {
+        setIsFullscreen(false);
+      }
+    }
+    document.addEventListener('fullscreenchange', onFsChange);
+    document.addEventListener('webkitfullscreenchange', onFsChange);
+    return () => {
+      document.removeEventListener('fullscreenchange', onFsChange);
+      document.removeEventListener('webkitfullscreenchange', onFsChange);
+    };
+  }, [useCssFullscreen]);
+
+  // Prevent background scrolling when CSS fixed-overlay fullscreen fallback is active
+  useEffect(() => {
+    if (!useCssFullscreen) return undefined;
+    const prevOverflow = document.body.style.overflow;
+    document.body.style.overflow = 'hidden';
+    return () => {
+      document.body.style.overflow = prevOverflow;
+    };
+  }, [useCssFullscreen]);
+
+  const commitTextDraft = useCallback(
+    (draft) => {
+      if (!draft) {
+        setTextDraft(null);
+        return;
+      }
+      if (draft.id && committedDraftIdRef.current === draft.id) {
+        return;
+      }
+      committedDraftIdRef.current = draft.id || Date.now();
+      const clean = (draft.value || '').replace(/\s+$/g, '');
+      setTextDraft(null);
+      if (!clean.trim()) return;
+      const textItem = {
+        tool: 'text',
+        colorKey: draft.colorKey,
+        color: draft.color,
+        fontSize: isFullscreen ? 18 : 16,
+        point: { x: draft.x, y: draft.y },
+        text: clean,
+      };
+      strokesRef.current.push(textItem);
+      redoStackRef.current = [];
+      setStrokeCount(strokesRef.current.length);
+      setRedoCount(0);
+      redrawCanvas();
+      if (onStrokeComplete) onStrokeComplete(textItem);
+    },
+    [isFullscreen, onStrokeComplete]
+  );
+
+  const handleUndo = useCallback(() => {
+    if (strokesRef.current.length === 0) return;
+    const popped = strokesRef.current.pop();
+    if (popped) redoStackRef.current.push(popped);
+    setStrokeCount(strokesRef.current.length);
+    setRedoCount(redoStackRef.current.length);
+    redrawCanvas();
+    if (onUndoBoard) onUndoBoard();
+  }, [onUndoBoard]);
+
+  const handleRedo = useCallback(() => {
+    if (redoStackRef.current.length === 0) return;
+    const restored = redoStackRef.current.pop();
+    if (!restored) return;
+    strokesRef.current.push(restored);
+    setStrokeCount(strokesRef.current.length);
+    setRedoCount(redoStackRef.current.length);
+    redrawCanvas();
+    if (onStrokeComplete) onStrokeComplete(restored);
+  }, [onStrokeComplete]);
+
+  const handleClear = useCallback(() => {
+    setTextDraft(null);
+    strokesRef.current = [];
+    redoStackRef.current = [];
+    setStrokeCount(0);
+    setRedoCount(0);
+    redrawCanvas();
+    if (onClearBoard) onClearBoard();
+  }, [onClearBoard]);
+
+  const exitFullscreen = useCallback(async () => {
+    const fsEl =
+      document.fullscreenElement || document.webkitFullscreenElement || null;
+    if (fsEl) {
+      try {
+        if (document.exitFullscreen) {
+          await document.exitFullscreen();
+        } else if (document.webkitExitFullscreen) {
+          await document.webkitExitFullscreen();
+        }
+      } catch {
+        // Fallback cleanup below
+      }
+    }
+    setUseCssFullscreen(false);
+    setIsFullscreen(false);
+  }, []);
+
+  const toggleFullscreen = useCallback(async () => {
+    if (isFullscreen) {
+      await exitFullscreen();
+      return;
+    }
+    const el = containerRef.current;
+    if (!el) return;
+    try {
+      if (el.requestFullscreen) {
+        await el.requestFullscreen();
+        setIsFullscreen(true);
+        setUseCssFullscreen(false);
+        return;
+      }
+      if (el.webkitRequestFullscreen) {
+        await el.webkitRequestFullscreen();
+        setIsFullscreen(true);
+        setUseCssFullscreen(false);
+        return;
+      }
+    } catch {
+      // Fullscreen API blocked (e.g. iframe/mobile browser) -> fall through to CSS overlay
+    }
+    setUseCssFullscreen(true);
+    setIsFullscreen(true);
+  }, [isFullscreen, exitFullscreen]);
+
+  // Keyboard shortcuts: Esc exits fullscreen, Ctrl/Cmd+Z undo, Ctrl/Cmd+Y or Shift+Z redo
+  useEffect(() => {
+    function onKeyDown(e) {
+      if (e.key === 'Escape') {
+        if (textDraft) {
+          setTextDraft(null);
+          return;
+        }
+        if (isFullscreen) {
+          e.preventDefault();
+          exitFullscreen();
+        }
+        return;
+      }
+
+      const target = e.target;
+      const isEditable =
+        target &&
+        (target.tagName === 'INPUT' ||
+          target.tagName === 'TEXTAREA' ||
+          target.isContentEditable);
+      if (isEditable) return;
+
+      const mod = e.ctrlKey || e.metaKey;
+      if (!mod) return;
+      const key = e.key.toLowerCase();
+      if (key === 'z' && !e.shiftKey) {
+        e.preventDefault();
+        handleUndo();
+      } else if (key === 'y' || (key === 'z' && e.shiftKey)) {
+        e.preventDefault();
+        handleRedo();
+      }
+    }
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [isFullscreen, textDraft, exitFullscreen, handleUndo, handleRedo]);
+
   function getNormPoint(e) {
     const canvas = canvasRef.current;
-    if (!canvas) return { x: 0, y: 0 };
+    if (!canvas) return { x: 0, y: 0, px: 0, py: 0, width: 1, height: 1 };
     const rect = canvas.getBoundingClientRect();
+    const width = Math.max(1, rect.width);
+    const height = Math.max(1, rect.height);
+    const px = Math.min(width, Math.max(0, e.clientX - rect.left));
+    const py = Math.min(height, Math.max(0, e.clientY - rect.top));
     return {
-      x: Math.min(1, Math.max(0, (e.clientX - rect.left) / Math.max(1, rect.width))),
-      y: Math.min(1, Math.max(0, (e.clientY - rect.top) / Math.max(1, rect.height))),
+      x: px / width,
+      y: py / height,
+      px,
+      py,
+      width,
+      height,
     };
   }
 
   function handlePointerDown(e) {
     if (e.button !== undefined && e.button !== 0 && e.pointerType === 'mouse') return;
-    e.currentTarget.setPointerCapture?.(e.pointerId);
+
+    if (textDraft) {
+      commitTextDraft(textDraft);
+      if (tool === 'text') return;
+    }
+
     const pt = getNormPoint(e);
+    if (tool === 'text') {
+      e.preventDefault();
+      const clampedPx = Math.min(Math.max(12, pt.px), Math.max(12, pt.width - 190));
+      const clampedPy = Math.min(Math.max(64, pt.py), Math.max(64, pt.height - 64));
+      setTextDraft({
+        id: Date.now() + Math.random(),
+        x: clampedPx / pt.width,
+        y: clampedPy / pt.height,
+        px: clampedPx,
+        py: clampedPy,
+        value: '',
+        colorKey: inkKey,
+        color: resolveStrokeColor(inkKey),
+      });
+      return;
+    }
+
+    try {
+      e.currentTarget.setPointerCapture?.(e.pointerId);
+    } catch {
+      // Ignore capture errors on touch devices
+    }
+
     isDrawingRef.current = true;
-    strokesRef.current.push({
-      tool,
-      colorKey: inkKey,
-      color: resolveStrokeColor(inkKey),
-      width: tool === 'eraser' ? 24 : 2.6,
-      points: [pt],
-    });
+    const normPt = { x: pt.x, y: pt.y };
+
+    if (SHAPE_TOOLS.has(tool)) {
+      strokesRef.current.push({
+        tool,
+        colorKey: inkKey,
+        color: resolveStrokeColor(inkKey),
+        width: 2.5,
+        start: normPt,
+        end: normPt,
+      });
+    } else {
+      strokesRef.current.push({
+        tool,
+        colorKey: inkKey,
+        color: resolveStrokeColor(inkKey),
+        width: tool === 'eraser' ? 24 : 2.6,
+        points: [normPt],
+      });
+    }
     redrawCanvas();
   }
 
@@ -321,87 +670,122 @@ function WhiteboardTab({
     const pt = getNormPoint(e);
     const active = strokesRef.current[strokesRef.current.length - 1];
     if (!active) return;
-    active.points.push(pt);
+    if (SHAPE_TOOLS.has(active.tool)) {
+      active.end = { x: pt.x, y: pt.y };
+    } else if (active.points) {
+      active.points.push({ x: pt.x, y: pt.y });
+    }
     redrawCanvas();
   }
 
   function handlePointerUp(e) {
     if (!isDrawingRef.current) return;
-    e.currentTarget.releasePointerCapture?.(e.pointerId);
+    try {
+      e.currentTarget.releasePointerCapture?.(e.pointerId);
+    } catch {
+      // Ignore release errors on touch devices
+    }
     isDrawingRef.current = false;
-    setStrokeCount(strokesRef.current.length);
+
     const lastStroke = strokesRef.current[strokesRef.current.length - 1];
+    if (lastStroke && SHAPE_TOOLS.has(lastStroke.tool)) {
+      const canvas = canvasRef.current;
+      const dpr = window.devicePixelRatio || 1;
+      const cw = canvas ? canvas.width / dpr : 1;
+      const ch = canvas ? canvas.height / dpr : 1;
+      const dist = Math.hypot(
+        (lastStroke.end.x - lastStroke.start.x) * cw,
+        (lastStroke.end.y - lastStroke.start.y) * ch
+      );
+      if (dist < 3) {
+        strokesRef.current.pop();
+        redrawCanvas();
+        setStrokeCount(strokesRef.current.length);
+        return;
+      }
+    }
+
+    redoStackRef.current = [];
+    setRedoCount(0);
+    setStrokeCount(strokesRef.current.length);
     if (lastStroke && onStrokeComplete) {
       onStrokeComplete(lastStroke);
     }
   }
 
-  function handleUndo() {
-    if (strokesRef.current.length === 0) return;
-    strokesRef.current.pop();
-    setStrokeCount(strokesRef.current.length);
-    redrawCanvas();
-    if (onUndoBoard) onUndoBoard();
-  }
-
-  function handleClear() {
-    strokesRef.current = [];
-    setStrokeCount(0);
-    redrawCanvas();
-    if (onClearBoard) onClearBoard();
-  }
-
   function handleAskAi() {
+    if (textDraft) commitTextDraft(textDraft);
     const canvas = canvasRef.current;
     if (!canvas) return;
-    // Backend hook: send PNG data URL to FastAPI + Gemini multimodal vision endpoint
-    const snapshot = canvas.toDataURL('image/png');
+    // Composite onto an opaque theme-matched background so Gemini Vision reads strokes/text crisply
+    const exportCanvas = document.createElement('canvas');
+    exportCanvas.width = canvas.width;
+    exportCanvas.height = canvas.height;
+    const ectx = exportCanvas.getContext('2d');
+    if (ectx) {
+      ectx.fillStyle = isDarkRef.current ? '#191918' : '#FFFFFF';
+      ectx.fillRect(0, 0, exportCanvas.width, exportCanvas.height);
+      ectx.drawImage(canvas, 0, 0);
+    }
+    const snapshot = (ectx ? exportCanvas : canvas).toDataURL('image/png');
     onAskAiAboutBoard(snapshot, strokesRef.current.length);
   }
+
+  const toolItems = [
+    { id: 'pen', label: 'Pen', Icon: Pen },
+    { id: 'eraser', label: 'Eraser', Icon: Eraser },
+    { id: 'line', label: 'Line', Icon: Minus },
+    { id: 'arrow', label: 'Arrow', Icon: MoveUpRight },
+    { id: 'rect', label: 'Rectangle', Icon: Square },
+    { id: 'ellipse', label: 'Circle / Ellipse', Icon: Circle },
+    { id: 'text', label: 'Text', Icon: Type },
+  ];
+
+  const cursorStyle =
+    tool === 'eraser' ? 'cell' : tool === 'text' ? 'text' : 'crosshair';
 
   return (
     <div
       ref={containerRef}
-      className="relative min-h-[460px] w-full overflow-hidden rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-card)]"
+      className={
+        isFullscreen
+          ? `${
+              useCssFullscreen ? 'fixed inset-0 z-50 h-screen w-screen' : 'relative h-full w-full'
+            } overflow-hidden rounded-none border-0 bg-[var(--bg-card)]`
+          : 'relative min-h-[460px] w-full overflow-hidden rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-card)]'
+      }
       style={{
         backgroundImage: 'radial-gradient(var(--border-strong) 1px, transparent 1px)',
         backgroundSize: '20px 20px',
       }}
     >
-      {/* Floating Minimal Centered Toolbar */}
-      <div className="absolute left-1/2 top-3 z-20 flex max-w-[calc(100%-24px)] -translate-x-1/2 flex-wrap items-center justify-center gap-1.5 rounded-full border border-[var(--border-subtle)] bg-[var(--bg-card)]/95 px-2.5 py-1.5 shadow-[0_6px_20px_-8px_rgba(25,25,24,0.16)] backdrop-blur-sm">
-        <button
-          type="button"
-          onClick={() => setTool('pen')}
-          title="Pen"
-          aria-label="Pen tool"
-          className={`flex h-7 w-7 items-center justify-center rounded-full transition-colors ${
-            tool === 'pen'
-              ? 'bg-[var(--accent)] text-white'
-              : 'text-[var(--text-secondary)] hover:bg-[var(--bg-elevated)] hover:text-[var(--text-primary)]'
-          }`}
-        >
-          <Pen className="h-3.5 w-3.5" />
-        </button>
-
-        <button
-          type="button"
-          onClick={() => setTool('eraser')}
-          title="Eraser"
-          aria-label="Eraser tool"
-          className={`flex h-7 w-7 items-center justify-center rounded-full transition-colors ${
-            tool === 'eraser'
-              ? 'bg-[var(--accent)] text-white'
-              : 'text-[var(--text-secondary)] hover:bg-[var(--bg-elevated)] hover:text-[var(--text-primary)]'
-          }`}
-        >
-          <Eraser className="h-3.5 w-3.5" />
-        </button>
+      {/* Floating Excalidraw-Style Centered Toolbar */}
+      <div className="absolute left-1/2 top-3 z-20 flex max-w-[calc(100%-24px)] -translate-x-1/2 flex-wrap items-center justify-center gap-1 rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-card)]/95 px-2 py-1.5 shadow-[0_6px_20px_-8px_rgba(25,25,24,0.16)] backdrop-blur-sm sm:rounded-full sm:px-2.5">
+        {toolItems.map(({ id, label, Icon }) => (
+          <button
+            key={id}
+            type="button"
+            onClick={() => {
+              if (textDraft) commitTextDraft(textDraft);
+              setTool(id);
+            }}
+            title={label}
+            aria-label={`${label} tool`}
+            aria-pressed={tool === id}
+            className={`flex h-7 w-7 items-center justify-center rounded-full transition-colors ${
+              tool === id
+                ? 'bg-[var(--accent)] text-white'
+                : 'text-[var(--text-secondary)] hover:bg-[var(--bg-elevated)] hover:text-[var(--text-primary)]'
+            }`}
+          >
+            <Icon className="h-3.5 w-3.5" />
+          </button>
+        ))}
 
         <span className="mx-0.5 h-4 w-px bg-[var(--border-subtle)]" />
 
         {colorPalette.map((c) => {
-          const active = tool === 'pen' && inkKey === c.key;
+          const active = tool !== 'eraser' && inkKey === c.key;
           return (
             <button
               key={c.key}
@@ -410,7 +794,7 @@ function WhiteboardTab({
               aria-label={`Color ${c.label}`}
               onClick={() => {
                 setInkKey(c.key);
-                setTool('pen');
+                if (tool === 'eraser') setTool('pen');
               }}
               className={`flex h-6 w-6 items-center justify-center rounded-full border transition-transform ${
                 active
@@ -432,11 +816,22 @@ function WhiteboardTab({
           type="button"
           onClick={handleUndo}
           disabled={strokeCount === 0}
-          title="Undo"
+          title="Undo (Ctrl+Z)"
           aria-label="Undo last stroke"
           className="flex h-7 w-7 items-center justify-center rounded-full text-[var(--text-secondary)] transition-colors hover:bg-[var(--bg-elevated)] hover:text-[var(--text-primary)] disabled:opacity-35"
         >
           <Undo2 className="h-3.5 w-3.5" />
+        </button>
+
+        <button
+          type="button"
+          onClick={handleRedo}
+          disabled={redoCount === 0}
+          title="Redo (Ctrl+Y)"
+          aria-label="Redo last undone stroke"
+          className="flex h-7 w-7 items-center justify-center rounded-full text-[var(--text-secondary)] transition-colors hover:bg-[var(--bg-elevated)] hover:text-[var(--text-primary)] disabled:opacity-35"
+        >
+          <Redo2 className="h-3.5 w-3.5" />
         </button>
 
         <button
@@ -449,15 +844,69 @@ function WhiteboardTab({
         >
           <Trash2 className="h-3.5 w-3.5" />
         </button>
+
+        <span className="mx-0.5 h-4 w-px bg-[var(--border-subtle)]" />
+
+        <button
+          type="button"
+          onClick={toggleFullscreen}
+          title={isFullscreen ? 'Exit Fullscreen (Esc)' : 'Fullscreen Whiteboard'}
+          aria-label={isFullscreen ? 'Exit fullscreen' : 'Enter fullscreen'}
+          className="flex h-7 w-7 items-center justify-center rounded-full text-[var(--text-secondary)] transition-colors hover:bg-[var(--bg-elevated)] hover:text-[var(--text-primary)]"
+        >
+          {isFullscreen ? (
+            <Minimize2 className="h-3.5 w-3.5" />
+          ) : (
+            <Maximize2 className="h-3.5 w-3.5" />
+          )}
+        </button>
       </div>
 
       {/* Subtle empty hint */}
-      {strokeCount === 0 && (
+      {strokeCount === 0 && !textDraft && (
         <div className="pointer-events-none absolute inset-0 flex items-center justify-center px-6 text-center">
           <p className="font-serif text-[16px] text-[var(--text-muted)]">
             Sketch a {subjectCode} circuit, derivation, or diagram here
           </p>
         </div>
+      )}
+
+      {/* Inline floating text input for Text tool */}
+      {textDraft && (
+        <textarea
+          ref={textInputRef}
+          value={textDraft.value}
+          rows={1}
+          onChange={(e) => {
+            const nextVal = e.target.value;
+            setTextDraft((prev) => (prev ? { ...prev, value: nextVal } : null));
+          }}
+          onBlur={() => commitTextDraft(textDraft)}
+          onKeyDown={(e) => {
+            if (e.key === 'Enter' && !e.shiftKey) {
+              e.preventDefault();
+              commitTextDraft(textDraft);
+            } else if (e.key === 'Escape') {
+              e.preventDefault();
+              e.stopPropagation();
+              setTextDraft(null);
+            }
+          }}
+          placeholder="Type label…"
+          style={{
+            left: `${textDraft.px}px`,
+            top: `${textDraft.py}px`,
+            color:
+              textDraft.colorKey === 'ink'
+                ? isDark
+                  ? '#ECEAE4'
+                  : '#191918'
+                : textDraft.color,
+            fontSize: isFullscreen ? '18px' : '16px',
+            lineHeight: 1.3,
+          }}
+          className="absolute z-30 min-w-[140px] max-w-[320px] resize-none rounded-lg border border-[var(--accent)] bg-[var(--bg-card)]/95 px-2 py-1 font-sans font-medium shadow-md outline-none"
+        />
       )}
 
       {/* Real Drawing Canvas (Pointer Events for smooth mouse/pen/touch) */}
@@ -467,15 +916,24 @@ function WhiteboardTab({
         onPointerMove={handlePointerMove}
         onPointerUp={handlePointerUp}
         onPointerCancel={handlePointerUp}
-        className="block h-[460px] w-full touch-none select-none"
-        style={{ cursor: tool === 'eraser' ? 'cell' : 'crosshair' }}
+        className={`block w-full touch-none select-none ${
+          isFullscreen ? 'h-full' : 'h-[460px]'
+        }`}
+        style={{ cursor: cursorStyle }}
       />
+
+      {/* Fullscreen subtle Esc hint */}
+      {isFullscreen && (
+        <div className="pointer-events-none absolute bottom-4 left-4 z-20 hidden rounded-full border border-[var(--border-subtle)] bg-[var(--bg-card)]/90 px-2.5 py-1 font-mono text-[10.5px] text-[var(--text-muted)] sm:block">
+          Press Esc to exit fullscreen
+        </div>
+      )}
 
       {/* Bottom-right Ask AI about Board CTA */}
       <div className="absolute bottom-3.5 right-3.5 z-20 flex items-center gap-2">
         {strokeCount > 0 && (
           <span className="rounded-full border border-[var(--border-subtle)] bg-[var(--bg-card)]/90 px-2.5 py-1 font-mono text-[10.5px] text-[var(--text-muted)]">
-            {strokeCount} {strokeCount === 1 ? 'stroke' : 'strokes'}
+            {strokeCount} {strokeCount === 1 ? 'item' : 'items'}
           </span>
         )}
         <button

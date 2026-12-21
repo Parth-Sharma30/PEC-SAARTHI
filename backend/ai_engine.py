@@ -247,33 +247,98 @@ def _parse_json_response(raw_text: str) -> Optional[dict[str, Any]]:
             return None
 
 
-def _call_gemini_json(
+def _classify_gemini_exception(exc: Exception) -> str:
+    msg = f"{type(exc).__name__} {exc}".lower()
+    if any(k in msg for k in ("429", "rate limit", "ratelimit", "resource_exhausted", "quota")):
+        return "rate_limit"
+    if any(k in msg for k in ("timeout", "timed out", "deadline", "504")):
+        return "timeout"
+    if any(k in msg for k in ("api_key", "api key", "unauthenticated", "401", "permission_denied", "403")):
+        return "auth_error"
+    return "api_error"
+
+
+def _describe_gemini_reason(reason: str) -> str:
+    if reason == "rate_limit":
+        return "temporary rate limit or quota reached"
+    if reason == "timeout":
+        return "request timed out"
+    if reason == "empty_response":
+        return "empty or unreadable response"
+    if reason == "auth_error":
+        return "API key rejected or unauthorized"
+    return "temporary timeout or rate limit"
+
+
+def _call_gemini_json_with_reason(
     prompt: str,
     image_bytes: Optional[bytes] = None,
     image_mime: Optional[str] = None,
     temperature: float = 0.3,
-) -> Optional[dict[str, Any]]:
-    """Invoke Gemini with JSON response mode. Returns None on any error for safe fallback."""
+    context_label: str = "gemini",
+) -> tuple[Optional[dict[str, Any]], str]:
+    """Invoke Gemini with JSON response mode and return (parsed_json, status_reason)."""
     client = _get_client()
     if client is None:
-        return None
+        print(
+            f"[PEC-SAARTHI Gemini] {context_label}: GEMINI_API_KEY is missing or placeholder.",
+            flush=True,
+        )
+        return None, "missing_key"
 
+    model = get_gemini_model()
     contents: list[Any] = [prompt]
     if image_bytes and image_mime:
         contents.append(types.Part.from_bytes(data=image_bytes, mime_type=image_mime))
 
     try:
         response = client.models.generate_content(
-            model=get_gemini_model(),
+            model=model,
             contents=contents,
             config=types.GenerateContentConfig(
                 response_mime_type="application/json",
                 temperature=temperature,
             ),
         )
-        return _parse_json_response(getattr(response, "text", "") or "")
-    except Exception:
-        return None
+        raw_text = getattr(response, "text", "") or ""
+        parsed = _parse_json_response(raw_text)
+        if parsed is None:
+            preview = raw_text.strip().replace("\n", " ")[:200]
+            print(
+                f"[PEC-SAARTHI Gemini] {context_label} empty/unparseable JSON "
+                f"(model={model}, has_image={bool(image_bytes)}, len={len(raw_text)}, preview={preview!r})",
+                flush=True,
+            )
+            return None, "empty_response"
+        return parsed, "ok"
+    except Exception as exc:
+        reason = _classify_gemini_exception(exc)
+        status_code = getattr(exc, "code", None) or getattr(exc, "status_code", None)
+        print(
+            f"[PEC-SAARTHI Gemini] {context_label} failed "
+            f"(model={model}, has_image={bool(image_bytes)}, reason={reason}, status={status_code}): "
+            f"{type(exc).__name__}: {exc}",
+            flush=True,
+        )
+        return None, reason
+
+
+def _call_gemini_json(
+    prompt: str,
+    image_bytes: Optional[bytes] = None,
+    image_mime: Optional[str] = None,
+    temperature: float = 0.3,
+    context_label: str = "gemini",
+) -> Optional[dict[str, Any]]:
+    """Invoke Gemini with JSON response mode. Returns None on any error for safe fallback."""
+    data, _reason = _call_gemini_json_with_reason(
+        prompt,
+        image_bytes=image_bytes,
+        image_mime=image_mime,
+        temperature=temperature,
+        context_label=context_label,
+    )
+    return data
 
 
 def decode_data_url(data_url: str) -> tuple[Optional[bytes], str]:
@@ -501,7 +566,13 @@ For structured syllabus explanation / derivation / numerical / photo doubt:
         "answered using Gemini AI knowledge."
     )
 
-    ai_json = _call_gemini_json(prompt, image_bytes=image_bytes, image_mime=image_mime, temperature=0.4)
+    ai_json, gemini_reason = _call_gemini_json_with_reason(
+        prompt,
+        image_bytes=image_bytes,
+        image_mime=image_mime,
+        temperature=0.4,
+        context_label="photo_doubt" if image_bytes else "explain_topic",
+    )
     if ai_json:
         resp_type = str(ai_json.get("responseType") or "").strip().lower()
         raw_in_sources = ai_json.get("inUploadedSources")
@@ -605,14 +676,22 @@ For structured syllabus explanation / derivation / numerical / photo doubt:
     snippets = _pick_snippet_pages(code, f"{topic} {effective_query}", limit=3)
     fallback_sections: list[dict[str, str]] = []
     if image_bytes:
+        if gemini_reason == "missing_key":
+            img_body = (
+                f"Image '{image_name or 'doubt.png'}' was received safely. "
+                "Add a valid GEMINI_API_KEY in backend/.env to enable live Vision OCR solving; "
+                "meanwhile, the most relevant grounded syllabus sections are shown below."
+            )
+        else:
+            img_body = (
+                f"Image '{image_name or 'doubt.png'}' was received safely, but live Gemini Vision couldn't analyze it right now "
+                f"({_describe_gemini_reason(gemini_reason)}). Please retry in a few seconds. "
+                "Meanwhile, the most relevant grounded syllabus sections are shown below."
+            )
         fallback_sections.append(
             {
                 "heading": "1. Uploaded Doubt Image Received",
-                "body": (
-                    f"Image '{image_name or 'doubt.png'}' was received safely. "
-                    "Add a valid GEMINI_API_KEY in backend/.env to enable live Vision OCR solving; "
-                    "meanwhile, the most relevant grounded syllabus sections are shown below."
-                ),
+                "body": img_body,
                 "formula": "",
                 "citation": f"{image_name or 'doubt.png'} • Image",
             }
@@ -660,6 +739,14 @@ For structured syllabus explanation / derivation / numerical / photo doubt:
         else None
     )
 
+    if gemini_reason == "missing_key":
+        fallback_note = "fallback mode — configure GEMINI_API_KEY for live Gemini generation"
+    else:
+        fallback_note = (
+            f"live Gemini couldn't respond right now ({_describe_gemini_reason(gemini_reason)}) "
+            "— please retry in a few seconds"
+        )
+
     return {
         "responseType": "study_card",
         "inUploadedSources": bool(sources_used),
@@ -668,7 +755,7 @@ For structured syllabus explanation / derivation / numerical / photo doubt:
         "title": f"Photo Doubt: {image_name}" if image_bytes else (topic or effective_query),
         "summary": (
             f"Grounded study summary for '{effective_query}' in {code} ({subj_name}) "
-            "pulled from your active SQLite course notes (fallback mode — configure GEMINI_API_KEY for live Gemini generation)."
+            f"pulled from your active SQLite course notes ({fallback_note})."
         ),
         "diagram": fallback_diagram,
         "sections": fallback_sections,
@@ -884,7 +971,11 @@ Return STRICT JSON:
   "commonMistakes": ["Concise pitfall"]
 }}"""
 
-    ai_json = _call_gemini_json(prompt, temperature=0.25)
+    ai_json = _call_gemini_json(
+        prompt,
+        temperature=0.25,
+        context_label="cheatsheet",
+    )
     if ai_json and isinstance(ai_json.get("formulas"), list) and len(ai_json["formulas"]) > 0:
         return {
             "title": str(ai_json.get("title") or f"{code} High-Yield Cheat Sheet"),
@@ -979,23 +1070,46 @@ Return STRICT JSON:
   "reply": "Clear, helpful 3-5 sentence review tailored for the study group chat."
 }}"""
 
+    gemini_reason = "no_image"
     if img_bytes:
-        ai_json = _call_gemini_json(
+        ai_json, gemini_reason = _call_gemini_json_with_reason(
             prompt,
             image_bytes=img_bytes,
             image_mime=img_mime,
             temperature=0.3,
+            context_label="solve_whiteboard",
         )
         if ai_json and ai_json.get("reply"):
             return {"reply": str(ai_json["reply"]).strip(), "mode": "live"}
+        if gemini_reason == "ok":
+            gemini_reason = "empty_response"
+    else:
+        print(
+            f"[PEC-SAARTHI Gemini] solve_whiteboard: invalid or empty image_data_url for room={room_name} ({code}).",
+            flush=True,
+        )
 
-    return {
-        "reply": (
+    if gemini_reason == "missing_key":
+        fallback_reply = (
             f"Received your {code} whiteboard snapshot in {room_name}. "
             "Configure GEMINI_API_KEY in backend/.env to enable live Gemini Vision analysis of sketched diagrams and derivations. "
             "Double-check signs, units, and boundary assumptions while you collaborate!"
-        ),
+        )
+    elif gemini_reason == "no_image":
+        fallback_reply = (
+            f"Couldn't read the {code} whiteboard snapshot in {room_name}. "
+            "Please add a stroke or shape to the board and try again."
+        )
+    else:
+        fallback_reply = (
+            f"Live Gemini Vision couldn't analyze this sketch right now ({_describe_gemini_reason(gemini_reason)}). "
+            "Please retry in a few seconds."
+        )
+
+    return {
+        "reply": fallback_reply,
         "mode": "fallback",
+        "reason": gemini_reason,
     }
 
 
@@ -1029,7 +1143,11 @@ Return STRICT JSON:
   "examTip": "1 practical exam tip for this PDF"
 }}"""
 
-    ai_json = _call_gemini_json(prompt, temperature=0.25)
+    ai_json, gemini_reason = _call_gemini_json_with_reason(
+        prompt,
+        temperature=0.25,
+        context_label="room_summary",
+    )
     if ai_json and isinstance(ai_json.get("bullets"), list) and len(ai_json["bullets"]) > 0:
         return {
             "filename": doc_name,
@@ -1054,12 +1172,18 @@ Return STRICT JSON:
             "Test the group with the 5-question Group Quiz tab after reviewing.",
         ]
 
+    summary_tip = (
+        "Add GEMINI_API_KEY in backend/.env for live AI distillation of newly uploaded PDFs."
+        if gemini_reason == "missing_key"
+        else f"Live Gemini summary couldn't complete right now ({_describe_gemini_reason(gemini_reason)}). Please retry in a few seconds."
+    )
+
     return {
         "filename": doc_name,
         "title": f"Shared Summary: {doc_name}",
         "bullets": bullets[:5],
         "keyFormulas": [f["expr"] for f in generate_cheatsheet(code, subj_name)["formulas"][:4]],
-        "examTip": "Add GEMINI_API_KEY in backend/.env for live AI distillation of newly uploaded PDFs.",
+        "examTip": summary_tip,
         "mode": "fallback",
     }
 
@@ -1381,11 +1505,12 @@ Return STRICT JSON matching this exact schema:
   "examTip": "1 sharp PEC exam-writing tip to gain marks faster next time."
 }}"""
 
-    ai_json = _call_gemini_json(
+    ai_json, gemini_reason = _call_gemini_json_with_reason(
         prompt,
         image_bytes=image_bytes,
         image_mime=image_mime,
         temperature=0.25,
+        context_label="evaluate_answer",
     )
 
     if ai_json and isinstance(ai_json, dict):
@@ -1436,6 +1561,11 @@ Return STRICT JSON matching this exact schema:
         "2. Show intermediate derivation steps with clean assumptions.\n"
         "3. Box the final formula/numerical answer with SI units."
     )
+    eval_fallback_msg = (
+        "Configure GEMINI_API_KEY in backend/.env for detailed mark-by-mark AI evaluation against the PEC rubric."
+        if gemini_reason == "missing_key"
+        else f"Live Gemini evaluation couldn't complete right now ({_describe_gemini_reason(gemini_reason)}). Please retry in a few seconds."
+    )
     return {
         "marksAwarded": awarded,
         "maxMarks": safe_max,
@@ -1446,7 +1576,7 @@ Return STRICT JSON matching this exact schema:
             else f"Submitted a structured attempt ({word_count} words) for {code}."
         ],
         "missingSteps": [
-            "Configure GEMINI_API_KEY in backend/.env for detailed mark-by-mark AI evaluation against the PEC rubric.",
+            eval_fallback_msg,
             "Double-check step derivations, sign conventions, and final SI units.",
         ],
         "modelAnswerOutline": outline_fallback,

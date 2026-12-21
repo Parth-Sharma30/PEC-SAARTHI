@@ -1,11 +1,57 @@
 import { useEffect, useState } from 'react';
-import { X, Mail, Lock, User, AlertCircle, Loader2, ArrowRight } from 'lucide-react';
+import {
+  X,
+  Mail,
+  Lock,
+  User,
+  AlertCircle,
+  Loader2,
+  ArrowRight,
+  Check,
+  Circle,
+} from 'lucide-react';
 import SaarthiLogo from './SaarthiLogo';
 import { authLogin, authSignup } from '../api/client';
 import { useApp } from '../context/AppContext';
 import { PEC_BRANCHES } from '../data/pecStudyData';
 
 const YEARS = ['1st Year', '2nd Year', '3rd Year', '4th Year'];
+
+const EMAIL_RE =
+  /^[a-z0-9.!#$%&'*+/=?^_`{|}~-]+@[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?(?:\.[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?)*\.[a-z]{2,}$/i;
+
+function isValidEmail(raw) {
+  const email = (raw || '').trim().toLowerCase();
+  if (email.length < 3 || email.length > 254 || email.includes('..')) return false;
+  const parts = email.split('@');
+  if (parts.length !== 2) return false;
+  const [local, domain] = parts;
+  if (!local || local.length > 64 || local.startsWith('.') || local.endsWith('.')) {
+    return false;
+  }
+  if (!domain || domain.startsWith('.') || domain.endsWith('.')) return false;
+  return EMAIL_RE.test(email);
+}
+
+const PASSWORD_RULES = [
+  { id: 'length', label: '8+ characters', test: (pw) => pw.length >= 8 },
+  { id: 'upper', label: '1 uppercase (A–Z)', test: (pw) => /[A-Z]/.test(pw) },
+  { id: 'lower', label: '1 lowercase (a–z)', test: (pw) => /[a-z]/.test(pw) },
+  { id: 'number', label: '1 number (0–9)', test: (pw) => /\d/.test(pw) },
+  {
+    id: 'special',
+    label: '1 special char (!@#$...)',
+    test: (pw) => /[^A-Za-z0-9\s]/.test(pw),
+  },
+];
+
+function getPasswordStrength(passedCount) {
+  if (passedCount <= 1) return { label: 'Weak', color: 'bg-red-500', text: 'text-red-500' };
+  if (passedCount === 2) return { label: 'Weak', color: 'bg-orange-500', text: 'text-orange-500' };
+  if (passedCount === 3) return { label: 'Fair', color: 'bg-amber-500', text: 'text-amber-500' };
+  if (passedCount === 4) return { label: 'Good', color: 'bg-lime-500', text: 'text-lime-600 dark:text-lime-400' };
+  return { label: 'Strong', color: 'bg-emerald-500', text: 'text-emerald-600 dark:text-emerald-400' };
+}
 
 export default function AuthModal() {
   const {
@@ -50,11 +96,18 @@ export default function AuthModal() {
 
   if (!authModalOpen) return null;
 
+  const passwordChecks = PASSWORD_RULES.map((rule) => ({
+    ...rule,
+    met: rule.test(password),
+  }));
+  const passedCount = passwordChecks.filter((r) => r.met).length;
+  const strength = getPasswordStrength(passedCount);
+
   async function handleSubmit(e) {
     e.preventDefault();
     setError('');
     const cleanEmail = email.trim().toLowerCase();
-    if (!cleanEmail || !cleanEmail.includes('@')) {
+    if (!isValidEmail(cleanEmail)) {
       setError('Please enter a valid email address.');
       return;
     }
@@ -62,12 +115,16 @@ export default function AuthModal() {
       setError('Please enter your full name.');
       return;
     }
-    if (password.length < (tab === 'signup' ? 6 : 1)) {
-      setError(
-        tab === 'signup'
-          ? 'Password must be at least 6 characters.'
-          : 'Please enter your password.'
-      );
+    if (tab === 'signup') {
+      const failing = passwordChecks.find((r) => !r.met);
+      if (failing) {
+        setError(
+          `Please use a strong password (missing: ${failing.label.toLowerCase()}).`
+        );
+        return;
+      }
+    } else if (password.length < 1) {
+      setError('Please enter your password.');
       return;
     }
 
@@ -174,7 +231,7 @@ export default function AuthModal() {
             </div>
           )}
 
-          <form onSubmit={handleSubmit} className="mt-4 space-y-3.5">
+          <form onSubmit={handleSubmit} noValidate className="mt-4 space-y-3.5">
             {tab === 'signup' && (
               <div>
                 <label className="mb-1 block text-[12px] font-medium text-[var(--text-secondary)]">
@@ -204,11 +261,17 @@ export default function AuthModal() {
                   type="email"
                   value={email}
                   onChange={(e) => setEmail(e.target.value)}
+                  onBlur={() => setEmail((prev) => prev.trim().toLowerCase())}
                   placeholder="you@pec.edu.in"
                   autoComplete="email"
                   className="w-full rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-elevated)] py-2.5 pl-9 pr-3.5 text-[13.5px] text-[var(--text-primary)] placeholder-[var(--text-muted)] outline-none focus:border-[var(--accent)]"
                 />
               </div>
+              {tab === 'signup' && (
+                <p className="mt-1 text-[11px] text-[var(--text-muted)]">
+                  Email OTP verification coming soon
+                </p>
+              )}
             </div>
 
             <div>
@@ -221,11 +284,59 @@ export default function AuthModal() {
                   type="password"
                   value={password}
                   onChange={(e) => setPassword(e.target.value)}
-                  placeholder={tab === 'signup' ? 'At least 6 characters' : 'Enter your password'}
+                  placeholder={
+                    tab === 'signup' ? 'Create a strong password' : 'Enter your password'
+                  }
                   autoComplete={tab === 'signup' ? 'new-password' : 'current-password'}
                   className="w-full rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-elevated)] py-2.5 pl-9 pr-3.5 text-[13.5px] text-[var(--text-primary)] placeholder-[var(--text-muted)] outline-none focus:border-[var(--accent)]"
                 />
               </div>
+
+              {tab === 'signup' && (
+                <div className="mt-2 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-sidebar)]/60 p-2.5">
+                  <div className="flex items-center justify-between gap-2">
+                    <div className="grid flex-1 grid-cols-5 gap-1">
+                      {PASSWORD_RULES.map((rule, idx) => (
+                        <span
+                          key={rule.id}
+                          className={`h-1.5 rounded-full transition-colors ${
+                            password.length > 0 && idx < passedCount
+                              ? strength.color
+                              : 'bg-[var(--border-subtle)]'
+                          }`}
+                        />
+                      ))}
+                    </div>
+                    <span
+                      className={`shrink-0 text-[10.5px] font-medium ${
+                        password.length > 0 ? strength.text : 'text-[var(--text-muted)]'
+                      }`}
+                    >
+                      {password.length > 0 ? strength.label : 'Strength'}
+                    </span>
+                  </div>
+
+                  <ul className="mt-2 grid grid-cols-2 gap-x-2 gap-y-1">
+                    {passwordChecks.map((rule) => (
+                      <li
+                        key={rule.id}
+                        className={`flex items-center gap-1.5 text-[11px] transition-colors ${
+                          rule.met
+                            ? 'text-emerald-600 dark:text-emerald-400'
+                            : 'text-[var(--text-muted)]'
+                        }`}
+                      >
+                        {rule.met ? (
+                          <Check className="h-3 w-3 shrink-0" />
+                        ) : (
+                          <Circle className="h-2.5 w-2.5 shrink-0 opacity-60" />
+                        )}
+                        <span className="truncate">{rule.label}</span>
+                      </li>
+                    ))}
+                  </ul>
+                </div>
+              )}
             </div>
 
             {tab === 'signup' && (
