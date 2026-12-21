@@ -105,57 +105,8 @@ function getTimeLabel() {
   }
 }
 
-function buildInitialMessages(room) {
-  if (!hasStudyPackFor(room.subjectCode)) {
-    const label = room.subjectName ? `${room.subjectCode} (${room.subjectName})` : room.subjectCode;
-    return [
-      {
-        id: 'msg-1',
-        sender: room.members[0] || 'Student',
-        role: 'student',
-        time: getTimeLabel(),
-        text: `Room ready for ${label}. Share a PDF in Shared PDF & Summary, sketch on the Whiteboard, or tag @Saarthi with your doubts!`,
-      },
-      {
-        id: 'msg-2',
-        sender: '@Saarthi',
-        role: 'ai',
-        time: getTimeLabel(),
-        text: `I'm tuned to ${label}. Ask me any concept, derivation, or numerical with @Saarthi, or click "Ask AI about Board" after sketching.`,
-      },
-    ];
-  }
-  const pack = PEC_STUDY_DATA[room.subjectCode];
-  return [
-    {
-      id: 'msg-1',
-      sender: room.members[0] || 'Aarav',
-      role: 'student',
-      time: '5:02 PM',
-      text: `Let's finish ${pack.code} high-yield derivations before dinner. I dropped our PDF in Shared PDF & Summary.`,
-    },
-    {
-      id: 'msg-2',
-      sender: room.members[1] || 'Riya',
-      role: 'student',
-      time: '5:04 PM',
-      text: `Sketching the diagram on the Whiteboard now — can someone double-check the sign convention?`,
-    },
-    {
-      id: 'msg-3',
-      sender: 'Kabir',
-      role: 'student',
-      time: '5:05 PM',
-      text: `@Saarthi give us the 1-line formula check for ${pack.explanation.title}.`,
-    },
-    {
-      id: 'msg-4',
-      sender: '@Saarthi',
-      role: 'ai',
-      time: '5:05 PM',
-      text: `${pack.code} check — ${pack.cheatSheet.formulas[0]?.label}: ${pack.cheatSheet.formulas[0]?.expr}. Tip: ${pack.explanation.examTip}`,
-    },
-  ];
+function buildInitialMessages() {
+  return [];
 }
 
 /* ==================== Tab 1: HTML5 Whiteboard ==================== */
@@ -2153,6 +2104,17 @@ export default function GroupStudy() {
           </div>
 
           <div className="min-h-0 flex-1 space-y-3 overflow-y-auto px-4 py-3.5">
+            {messages.length === 0 && !aiThinking && (
+              <div className="flex h-full min-h-[180px] flex-col items-center justify-center px-4 text-center">
+                <p className="text-[13px] font-medium text-[var(--text-secondary)]">
+                  No messages yet
+                </p>
+                <p className="mt-1 text-[11.5px] text-[var(--text-muted)]">
+                  Start chatting with your group or tag{' '}
+                  <span className="font-mono text-[var(--accent)]">@Saarthi</span> with a doubt.
+                </p>
+              </div>
+            )}
             {messages.map((msg) => {
               const isAi = msg.role === 'ai';
               return (
