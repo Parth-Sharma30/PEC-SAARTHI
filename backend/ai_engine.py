@@ -532,7 +532,9 @@ For conversational chat:
 }}
 
 VISUAL CONCEPT DIAGRAM RULE (for study_card):
-Whenever the topic involves a step-by-step workflow, derivation, algorithm, circuit reduction, thermodynamic/control cycle, or classification/hierarchy, ALWAYS include a crisp "diagram" object with 3 to 5 short nodes (2-5 word labels, <= 10 word details). Choose "type": "flow" for sequential steps, "cycle" for closed loops (e.g., Carnot/Rankine/Feedback/Fetch-Execute), or "hierarchy" for concept trees/classifications.
+Whenever the topic involves a step-by-step workflow, derivation, algorithm, circuit/block flow, thermodynamic/control cycle, state machine, architecture, or classification/hierarchy—or whenever the student asks for a diagram/flowchart/mindmap—ALWAYS include a crisp "diagram" object with:
+1. "mermaid": clean, valid Mermaid.js diagram code (NO markdown code fences, use \n for newlines). Choose the best diagram type: `flowchart LR`, `flowchart TD`, `stateDiagram-v2`, `sequenceDiagram`, `classDiagram`, `erDiagram`, or `mindmap`. ALWAYS wrap node labels that contain spaces, punctuation, parentheses, brackets, colons, or math symbols in double quotes, e.g. `A["1. Gauss Law (∇·E = ρ/ε₀)"] --> B["2. Continuity Eq"]`. Keep 4 to 8 crisp nodes so it reads cleanly on desktop and mobile.
+2. "nodes": 3 to 5 short fallback summary nodes (2-5 word labels, <= 10 word details) with "type": "flow" | "cycle" | "hierarchy".
 
 For structured syllabus explanation / derivation / numerical / photo doubt:
 {{
@@ -546,6 +548,7 @@ For structured syllabus explanation / derivation / numerical / photo doubt:
     "title": "Short visual map title",
     "type": "flow",
     "root": "Optional root concept when type is hierarchy",
+    "mermaid": "flowchart LR\n  A[\"Step 1: Input\"] --> B[\"Step 2: Core Law\"] --> C[\"Step 3: Result\"]",
     "nodes": [
       {{ "label": "Step or concept", "detail": "Short formula or key point", "highlight": false }}
     ]
@@ -622,24 +625,31 @@ For structured syllabus explanation / derivation / numerical / photo doubt:
             if sections:
                 raw_diagram = ai_json.get("diagram")
                 normalized_diagram = None
-                if isinstance(raw_diagram, dict) and isinstance(raw_diagram.get("nodes"), list):
+                if isinstance(raw_diagram, dict):
+                    raw_nodes = raw_diagram.get("nodes") if isinstance(raw_diagram.get("nodes"), list) else []
                     clean_nodes = [
                         {
                             "label": str(n.get("label") or "").strip()[:60],
                             "detail": str(n.get("detail") or "").strip()[:110],
                             "highlight": bool(n.get("highlight", False)),
                         }
-                        for n in raw_diagram["nodes"][:6]
+                        for n in raw_nodes[:6]
                         if isinstance(n, dict) and str(n.get("label") or "").strip()
                     ]
-                    if len(clean_nodes) >= 2:
+                    raw_mermaid = str(raw_diagram.get("mermaid") or "").strip()
+                    if raw_mermaid.startswith("```"):
+                        raw_mermaid = re.sub(r"^```[a-zA-Z0-9_-]*\s*", "", raw_mermaid)
+                        raw_mermaid = re.sub(r"\s*```$", "", raw_mermaid).strip()
+                    clean_mermaid = raw_mermaid[:2500] if len(raw_mermaid) >= 12 else ""
+                    if clean_mermaid or len(clean_nodes) >= 2:
                         d_type = str(raw_diagram.get("type") or "flow").strip().lower()
-                        if d_type not in {"flow", "cycle", "hierarchy"}:
+                        if d_type not in {"flow", "cycle", "hierarchy", "mermaid"}:
                             d_type = "flow"
                         normalized_diagram = {
                             "title": str(raw_diagram.get("title") or ai_json.get("title") or "Visual Concept Map").strip()[:72],
                             "type": d_type,
                             "root": str(raw_diagram.get("root") or "").strip()[:64],
+                            "mermaid": clean_mermaid,
                             "nodes": clean_nodes,
                         }
                 return {
