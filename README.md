@@ -1,17 +1,174 @@
+<div align="center">
+
 # PEC-SAARTHI — AI Study Assistant
 
-Personalized AI Study Assistant for students at **Punjab Engineering College (PEC Chandigarh)** combining a calm Formal Editorial React frontend with a FastAPI + SQLite + Gemini backend.
+**An institute-wide, syllabus-aware, multimodal AI Study Companion built for students at Punjab Engineering College (PEC), Chandigarh.**
 
-## Architecture
+`Live PWA` · `Neon PostgreSQL` · `6-Digit Email OTP` · `Gemini Multimodal + RAG` · `Mermaid.js Diagrams` · `Excalidraw Whiteboard`
 
-- **Frontend (`src/`)**: React 18, Vite, Tailwind CSS, Recharts, Lucide Icons
-  - **Formal Editorial Day / Night Design System**: Warm Academic Paper (`#F7F6F2`) and Warm Charcoal Studio (`#1A1918`) with `Newsreader`, `Inter`, and `JetBrains Mono`.
-  - **Code-Split Views (`React.lazy`)**: Dashboard, AI Study Room, Group Study Rooms, CGPA Roadmap, Daily Tracker, PYQ Bank, Sources & Files Vault, Settings, and Onboarding Wizard.
-  - **Credit-Weighted SGPA Predictor**: `SGPA = Σ(Cᵢ × Gᵢ) / ΣCᵢ` driven by `45% Syllabus Readiness + 30% Quiz Accuracy + 25% PYQ Coverage` (strictly bounded by course credits).
-- **Backend (`backend/`)**: FastAPI, SQLite, `pypdf`, `google-genai`, WebSockets
-  - **Hybrid Semantic Vector RAG (`rag_engine.py`)**: `gemini-embedding-001` page vectors cached in SQLite + pure-Python cosine similarity (`0.75 * semantic + 0.25 * keyword + 0.05 personal boost`).
-  - **Multimodal Gemini AI (`ai_engine.py`)**: `gemini-3.1-flash-lite` with smart `chat` vs. `study_card` routing, transparent `inUploadedSources` grounding badges, Photo Doubt solving (`≤ 5 MB`), Whiteboard Vision review, MCQs, Flashcards (5/20), and Cheat Sheets — with crash-proof local fallback.
-  - **Real-Time Group Study Rooms (`ws_rooms.py`)**: WebSocket sync (`/ws/room/{code}`) for collaborative HTML5 Whiteboard strokes, live room chat + `@Saarthi` replies, quiz leaderboard, and shared PDF summaries persisted in SQLite.
+[Key Features](#key-features) · [System Architecture](#system-architecture) · [Build Journey](#our-build-journey) · [Tech Stack](#tech-stack) · [Local Setup](#local-development) · [Team Repo](https://github.com/Ideathon-6-0/XXXTeamXXX)
+
+</div>
+
+---
+
+## Try It Live (60-Second Judge Walkthrough)
+
+PEC-SAARTHI is **live in production**, backed by **Neon PostgreSQL** and **real 6-digit Email OTP verification**:
+
+- **Frontend PWA:** `pec-saarthi.onrender.com`
+- **Backend API:** [https://pec-saarthi-api.onrender.com](https://pec-saarthi-api.onrender.com) *(check `/api/health` for live `"database": "postgresql"`, `"email_otp_configured": true`, and `"documents_count": 198`, and `/docs` for interactive Swagger API docs)*
+
+### Quick 4-Step Demo Flow
+1. **Create a Verified Account with Real Email OTP:** Click **Create Account** → enter your email and a strong password (live 5-segment strength meter) → receive a **real 6-digit PEC-SAARTHI OTP** in your inbox within seconds → verify and sign in.
+2. **Ask a Syllabus Question + Technical Diagram:** Open **AI Study Room** → ask *"Explain Maxwell's displacement current with a diagram"* or *"How does a B-Tree split work?"* → inspect the **grounded syllabus citation**, **theme-aware Mermaid.js SVG diagram** (zoom, copy, 1-click SVG download), and test **Listen Aloud** (live 5-bar sound-wave equalizer).
+3. **Collaborate on the Excalidraw-Style Whiteboard:** Open **Group Study** → toggle **Fullscreen**, draw shapes/arrows/text or sketch an equation → click **Ask @Saarthi AI** to let Gemini Vision solve directly from your whiteboard snapshot.
+4. **Switch Study Moods:** On the **Dashboard**, switch between **Warm · Terracotta**, **Creative · Plum**, **Minimal · Graphite**, and **✦ Astral · Starlight** (live parallax starfield sky + toggleable stardust comet cursor trail).
+
+---
+
+## The Problem & Our Solution
+
+Engineering students at PEC juggle scattered syllabus PDFs, handwritten notes, PYQs, 75% attendance cutoffs, and credit-weighted SGPA calculations — while generic AI chatbots hallucinate off-syllabus answers, lose course context, and offer no exam-oriented structure.
+
+**PEC-SAARTHI** brings everything into one calm, institute-wide study workspace:
+- **Institute-Wide PEC Coverage:** Pre-seeded with **64 PEC Year × Semester × Branch combinations** and **198 official PEC syllabus documents**.
+- **Grounded, Transparent AI:** Hybrid Semantic Vector RAG (`gemini-embedding-001` + cosine similarity + keyword fusion) retrieves exact syllabus & uploaded-note pages and labels every response clearly (`In Uploaded Sources` vs. `General AI Knowledge`).
+- **Production-Grade Engineering:** Permanent **Neon PostgreSQL** cloud persistence, **PBKDF2-HMAC-SHA256** password hashing, **HMAC-SHA256** session tokens, and **live 6-digit Email OTP verification** over HTTPS.
+
+---
+
+## Key Features
+
+### 1. Syllabus-Aware Multimodal AI Study Room
+- **Hybrid Semantic Vector RAG (`backend/rag_engine.py`):** Embeds uploaded PDFs and official syllabus pages with `gemini-embedding-001`, caches page vectors in PostgreSQL/SQLite, and ranks passages using `0.75 * semantic + 0.25 * keyword + 0.05 personal-note boost`.
+- **Interactive Mermaid.js Technical Diagrams (`ConceptDiagram.jsx`):** Lazy-loaded, theme-aware SVG flowcharts, architectures, circuits, and state diagrams with **Diagram / Steps toggle**, **Zoom In/Out**, **Copy Code**, **1-Click SVG Download**, and crash-proof fallback cards.
+- **Photo Doubt Solver:** Upload handwritten derivations, textbook problems, or circuit photos (`≤ 5 MB`) for step-by-step Gemini Vision explanations.
+- **Voice Input & Read-Aloud AI:** Hands-free speech-to-text doubt asking and natural text-to-speech playback with a live 5-bar animated sound-wave equalizer.
+- **1-Click Study Artifacts:** Instantly generate **MCQs**, **Flashcards (5–25)**, and **End-Sem Cheat Sheets** tailored to your PEC branch, year, and subject.
+
+### 2. Real-Time Group Study Rooms & Excalidraw-Style Whiteboard
+- **Live WebSocket Rooms (`/ws/room/{code}`):** Real-time multi-user sync for room chat, `@Saarthi` AI mentions, shared PDF summaries, live presence, and quiz leaderboards persisted in PostgreSQL.
+- **Collaborative Excalidraw-Style Whiteboard (`GroupStudy.jsx`):**
+  - **Fullscreen Mode** (Fullscreen API + fixed-overlay fallback + `Esc` exit)
+  - **Complete Toolset:** Pen, Eraser, Line, Arrow, Rectangle, Circle/Ellipse, and inline **Text** (`Enter` commits, `Shift+Enter` newline, `Esc` cancels)
+  - **Undo / Redo** (`Ctrl+Z` / `Ctrl+Y` / `Ctrl+Shift+Z`) with normalized `[0..1]` HiDPI coordinates
+  - **Gemini Vision Board Solver:** Composites all strokes, shapes, and text onto an opaque theme-matched background for crisp AI problem-solving.
+
+### 3. Academic Command Center (Tailored for PEC)
+- **Credit-Weighted SGPA Predictor:** Computes $\text{SGPA} = \frac{\sum (C_i \times G_i)}{\sum C_i}$ from syllabus readiness (45%), quiz accuracy (30%), and PYQ coverage (25%).
+- **Live Timed Mock Exam & AI Answer Evaluator:** Generate PEC-style mock papers, write answers under a real countdown timer, and receive rubric-based AI grading and improvement tips.
+- **75% Attendance Guard & Marks-to-Grade Calculator:** Track safe skips vs. classes needed to stay above PEC's 75% attendance rule, and project grades from internal + end-sem marks.
+- **Exam Radar, Daily Study Tracker, PYQ Bank & Community Hub:** Animated countdown radar, AI-generated daily study blocks, solved PYQ tracker, and peer-shared notes/formula sheets with upvotes and 1-click import into your personal RAG vault.
+
+### 4. Calm Editorial Design & 4 Study Moods
+- **Day & Night Editorial Typography:** `Newsreader` serif headings, `Inter` UI copy, and `JetBrains Mono` for formulas, roll numbers, and OTPs.
+- **4 Persistent Study Moods:**
+  - `Warm · Terracotta` — calm academic paper aesthetic
+  - `Creative · Plum` — deep studio focus
+  - `Minimal · Graphite` — distraction-free monochrome
+  - **`✦ Astral · Starlight`** — exclusive translucent observatory UI over a live twinkling parallax starfield canvas with shooting stars and a toggleable stardust comet cursor trail.
+
+### 5. Production Security, Auth & Cloud Persistence
+- **Dual Database Engine (`backend/database.py`):** Automatically connects to **Neon PostgreSQL** (`psycopg[binary]`) when `DATABASE_URL` is configured, with seamless **SQLite** fallback for zero-config local development.
+- **Hardened Authentication:**
+  - RFC-style email validation + strong password rules (8+ chars, uppercase, lowercase, number, special char) with a live 5-segment strength meter
+  - **PBKDF2-HMAC-SHA256** (120,000 iterations + per-user random salt) and **HMAC-SHA256** signed session tokens
+  - **Live 6-Digit Email OTP Verification:** Salted SHA-256 hashed OTPs stored in `email_otps` with 10-minute expiry, max 5 attempts, and 30-second resend cooldown — delivered over HTTPS via **Brevo API** (with **Resend API** and **SMTP** fallbacks).
+
+---
+
+## System Architecture
+
+```mermaid
+flowchart LR
+    U["PEC Student Browser / PWA"] -->|"HTTPS + WSS"| FE["React 18 + Vite Frontend (Render)"]
+    FE -->|"REST API + Bearer Token"| API["FastAPI Backend (Render)"]
+    FE -->|"WebSocket /ws/room/{code}"| WS["Real-Time Room Manager"]
+    WS --> API
+
+    API --> RAG["Hybrid Vector RAG Engine"]
+    API --> AI["Multimodal AI Engine"]
+    API --> AUTH["PBKDF2 + HMAC + Email OTP"]
+
+    RAG -->|"Embeddings + Cosine Similarity"| GEM["Google Gemini API"]
+    AI -->|"Study Cards, Mermaid, Vision"| GEM
+    AUTH -->|"HTTPS Port 443"| MAIL["Brevo / Resend OTP Delivery"]
+    API -->|"psycopg[binary] Pooled"| DB["Neon PostgreSQL (SQLite Local Fallback)"]
+```
+
+---
+
+## Our Build Journey
+
+How **PEC-SAARTHI** evolved from an initial prototype into a full production platform for **Ideathon 6.0**:
+
+| Phase | Milestone | What We Built & Solved |
+| :--- | :--- | :--- |
+| **Phase 1** | **Core Foundation & Editorial UI** | Built the Formal Editorial Day/Night React + Vite + Tailwind frontend, FastAPI backend, SQLite schema, credit-weighted SGPA predictor, and onboarding wizard. |
+| **Phase 2** | **Hybrid Vector RAG & Multimodal AI** | Implemented `rag_engine.py` (`gemini-embedding-001` page vectors + cosine/keyword fusion) and `ai_engine.py` with Photo Doubt Vision, Flashcards, Cheat Sheets, and transparent grounding badges. |
+| **Phase 3** | **Institute-Wide PEC Scale** | Expanded curriculum coverage to **64 PEC Year × Semester × Branch combinations** and **198 official syllabus documents**, plus Live Timed Mock Evaluator, Community Notes Hub, 75% Attendance Guard, and Marks-to-Grade Calculator. |
+| **Phase 4** | **Study Experience & Visual Polish** | Added **4 Study Moods** (including the custom HTML5 Canvas **`✦ Astral · Starlight`** sky), **Voice Input & Read-Aloud** with live sound-wave bars, **Exam Radar**, and lazy-loaded theme-aware **Mermaid.js SVG technical diagrams** (zoom + download). |
+| **Phase 5** | **Mentor Review & Hardening** | Acted on mentor feedback: hardened Auth with strict email/password rules + strength meter, upgraded Gemini Vision error diagnostics, removed seeded demo clutter from Group Study chat, and upgraded the whiteboard into an **Excalidraw-style canvas** (Fullscreen, Shapes, Text, Undo/Redo). |
+| **Phase 6** | **Cloud Production Launch** | Migrated from ephemeral disk storage to **Neon PostgreSQL (Singapore)** via a dual Postgres/SQLite adapter, and launched **live 6-digit Email OTP verification** over **Brevo HTTPS API** (overcoming Render free-tier outbound SMTP port restrictions). |
+
+---
+
+## Tech Stack
+
+| Layer | Technologies |
+| :--- | :--- |
+| **Frontend** | React `18.3`, Vite `6.3`, Tailwind CSS `3.4`, Mermaid.js `13.0`, Recharts `2.15`, Lucide Icons `0.511`, HTML5 Canvas, Web Speech API |
+| **Backend** | Python 3, FastAPI, Uvicorn, Pydantic, WebSockets, `pypdf`, `google-genai`, `psycopg[binary]` |
+| **AI & RAG** | Google Gemini (`gemini-3.1-flash-lite` + `gemini-embedding-001`), Hybrid Semantic + Keyword Vector Search, Gemini Vision |
+| **Database** | **Neon PostgreSQL** (Production, pooled TLS) with automatic **SQLite (WAL mode)** local fallback |
+| **Email OTP** | **Brevo Transactional HTTPS API** (`BREVO_API_KEY`) with **Resend HTTPS API** and **SMTP** fallbacks |
+| **Hosting** | Render (Static Site PWA + Python Web Service + `/api/health` monitoring) |
+
+---
+
+## Project Structure
+
+```text
+PEC-SAARTHI/
+├── backend/
+│   ├── main.py              # FastAPI routes, Auth, Email OTP, WebSockets, Health API
+│   ├── database.py          # Dual PostgreSQL (Neon) / SQLite adapter + schema & CRUD
+│   ├── ai_engine.py         # Multimodal Gemini engine (RAG Q&A, Mermaid, Vision, Mocks)
+│   ├── rag_engine.py        # Hybrid semantic vector + keyword retrieval
+│   ├── ws_rooms.py          # Real-time WebSocket Group Study room manager
+│   ├── pdf_parser.py        # PDF text extraction & page chunking
+│   ├── seed_data.py         # 64 PEC combos + 198 official syllabus documents seeder
+│   └── requirements.txt     # Python dependencies (including psycopg[binary])
+├── src/
+│   ├── views/               # Code-split views (Dashboard, AIStudyRoom, GroupStudy, CGPARoadmap, etc.)
+│   ├── components/          # AuthModal (2-step OTP), ConceptDiagram (Mermaid), AstralSkyCanvas, Layout
+│   ├── context/             # Global AppContext (auth, profile, 4 study moods, syllabus state)
+│   ├── api/                 # API + WebSocket client (src/api/client.js)
+│   └── data/                # PEC branches, semesters, credits, and curriculum mappings
+├── render.yaml              # Render deployment blueprint
+└── package.json             # Frontend scripts & dependencies
+```
+
+---
+
+## Environment Variables
+
+Configure these in `backend/.env` for local development or in your **Render Web Service → Environment** for production:
+
+| Variable | Required | Description |
+| :--- | :---: | :--- |
+| `GEMINI_API_KEY` | Yes | Google Gemini API key for RAG answers, diagrams, Vision, and mocks |
+| `GEMINI_MODEL` | No | Defaults to `gemini-3.1-flash-lite` |
+| `DATABASE_URL` | Prod | Neon/Supabase `postgresql://...` connection string *(auto-falls back to local SQLite if unset)* |
+| `AUTH_SECRET` | Prod | Secret key for signing HMAC-SHA256 session tokens |
+| `BREVO_API_KEY` | OTP | Brevo Transactional HTTPS API key for live 6-digit Email OTPs (works over HTTPS port 443 on Render) |
+| `OTP_FROM_EMAIL` | OTP | Verified sender email address in Brevo/Resend |
+| `RESEND_API_KEY` | Alt OTP | Optional alternative HTTPS OTP provider (used if `BREVO_API_KEY` is unset) |
+| `SMTP_USER` / `SMTP_PASS` | Alt OTP | Optional SMTP fallback (for local/VPS hosts) |
+| `VITE_API_URL` | Frontend | Deployed backend HTTPS URL (`https://pec-saarthi-api.onrender.com`); `wss://` derives automatically |
+
+---
 
 ## Local Development
 
@@ -20,22 +177,26 @@ Personalized AI Study Assistant for students at **Punjab Engineering College (PE
 cd backend
 python -m venv .venv
 .\.venv\Scripts\pip.exe install -r requirements.txt
-copy .env.example .env   # add your GEMINI_API_KEY
+copy .env.example .env   # Add GEMINI_API_KEY (DATABASE_URL & BREVO_API_KEY optional locally)
 .\.venv\Scripts\uvicorn.exe main:app --reload --port 8000
 ```
-- API root: `http://127.0.0.1:8000/`
-- Health check: `http://127.0.0.1:8000/api/health`
-- Interactive docs: `http://127.0.0.1:8000/docs`
+- API Root: `http://127.0.0.1:8000/`
+- Health Check: `http://127.0.0.1:8000/api/health`
+- Swagger Docs: `http://127.0.0.1:8000/docs`
 
-### 2. Frontend (Vite)
+### 2. Frontend (React + Vite)
 ```powershell
 npm install
-copy .env.example .env   # VITE_API_URL=http://localhost:8000
 npm run dev
 ```
 Open `http://localhost:5173`.
 
-## Deployment (Render + Vercel)
+---
 
-1. **Backend → Render**: Push to GitHub and create a Blueprint from `render.yaml`. Set `GEMINI_API_KEY` in the Render dashboard (`GEMINI_MODEL` defaults to `gemini-3.1-flash-lite`). Health check path is `/api/health`.
-2. **Frontend → Vercel**: Import the repo (SPA rewrites configured in `vercel.json`). Set environment variable `VITE_API_URL` to your deployed Render HTTPS URL (e.g., `https://pec-saarthi-api.onrender.com`). WebSocket URLs (`wss://`) derive automatically.
+## Ideathon 6.0 — Built for PEC Chandigarh
+
+Built for **Ideathon 6.0** at **Punjab Engineering College (PEC), Chandigarh**.
+
+- **Official Ideathon Repo:** [`Ideathon-6-0/XXXTeamXXX`](https://github.com/Ideathon-6-0/XXXTeamXXX)
+- **Live App:** `pec-saarthi.onrender.com`
+- **Mentor:** Kanavpreet Singh
