@@ -956,7 +956,8 @@ export function AppProvider({ children }) {
         file.id === id ? { ...file, active: !file.active } : file
       ),
     }));
-    if (backendOnlineRef.current && String(id).startsWith('doc-')) {
+    const idStr = String(id || '');
+    if (backendOnlineRef.current && (idStr.startsWith('doc-') || idStr.startsWith('yt-'))) {
       toggleDocument(id).catch(() => {});
     }
   }, []);
@@ -966,7 +967,8 @@ export function AppProvider({ children }) {
       ...prev,
       personalFiles: prev.personalFiles.filter((file) => file.id !== id),
     }));
-    if (backendOnlineRef.current && String(id).startsWith('doc-')) {
+    const idStr = String(id || '');
+    if (backendOnlineRef.current && (idStr.startsWith('doc-') || idStr.startsWith('yt-'))) {
       deleteDocument(id).catch(() => {});
     }
   }, []);
