@@ -35,26 +35,273 @@ import {
   saveYoutubeToVault,
 } from '../api/client';
 
-const SAMPLE_LECTURES = [
-  {
+// Live-verified educational YouTube lectures mapped across Sem 1–8 & all 8 PEC branches
+const VERIFIED_LECTURES = {
+  maxwell: {
     label: 'Maxwell Equations',
-    subject: 'PH-101',
-    videoId: 'rB83wDPQgE0',
-    title: 'Divergence and curl: The language of Maxwell equations',
+    videoId: 'rB83DpBJQsE',
+    title: "Divergence and curl: The language of Maxwell's equations",
   },
-  {
-    label: 'Pointers in C',
-    subject: 'CS-101',
+  thevenin: {
+    label: "Thevenin's Theorem",
+    videoId: 'veAFVTIpKyM',
+    title: "Thevenin's Theorem — Network Theory (Neso Academy)",
+  },
+  pointers: {
+    label: 'Pointers & Memory',
     videoId: 'zuegQmMdy8M',
-    title: 'Pointers in C / C++ — Complete Course',
+    title: 'Pointers in C / C++ — Complete Course (freeCodeCamp)',
   },
-  {
+  eigenvalues: {
+    label: 'Eigenvalues & Linear Algebra',
+    videoId: 'PFDu9oVAE-g',
+    title: 'Eigenvectors and eigenvalues — Essence of Linear Algebra',
+  },
+  fourier: {
     label: 'Fourier Transform',
-    subject: 'MA-101',
     videoId: 'spUNpyF58BY',
     title: 'But what is the Fourier Transform? A visual introduction',
   },
+  electrochem: {
+    label: 'Electrochemistry',
+    videoId: 'IV4IUsholjg',
+    title: 'Electrochemistry — Crash Course Chemistry',
+  },
+  diffeq: {
+    label: 'Differential Equations',
+    videoId: 'gd1FYn86P0c',
+    title: 'First Order Linear Differential Equations',
+  },
+  stressStrain: {
+    label: 'Stress & Strain',
+    videoId: 'aQf6Q8t1FQE',
+    title: 'An Introduction to Stress and Strain (Efficient Engineer)',
+  },
+  dsa: {
+    label: 'Data Structures & Algos',
+    videoId: '8hly31xKli0',
+    title: 'Algorithms and Data Structures — Full Course (freeCodeCamp)',
+  },
+  os: {
+    label: 'Operating Systems',
+    videoId: 'vBURTt97EkA',
+    title: 'Introduction to Operating Systems (Neso Academy)',
+  },
+  dbms: {
+    label: 'SQL & Databases',
+    videoId: 'HXV3zeQKqGY',
+    title: 'SQL Tutorial — Full Database Course (freeCodeCamp)',
+  },
+  neuralNets: {
+    label: 'Neural Networks',
+    videoId: 'aircAruvnKk',
+    title: 'But what is a neural network? | Deep Learning Ch. 1',
+  },
+  toc: {
+    label: 'Theory of Computation',
+    videoId: '58N2N7zJGrQ',
+    title: 'Introduction to Theory of Computation (Neso Academy)',
+  },
+  networks: {
+    label: 'Computer Networks',
+    videoId: 'VwN91x5i25g',
+    title: 'Introduction to Computer Networks (Neso Academy)',
+  },
+  transformers: {
+    label: 'Attention & Transformers',
+    videoId: 'eMlx5fFNoYc',
+    title: 'Attention in transformers, step-by-step (3Blue1Brown)',
+  },
+  llms: {
+    label: 'Deep Dive into LLMs',
+    videoId: '7xTGNNLPyMI',
+    title: 'Deep Dive into LLMs like ChatGPT (Andrej Karpathy)',
+  },
+  signals: {
+    label: 'Signals & Systems',
+    videoId: 's8rsR_TStaA',
+    title: 'Introduction to Signals and Systems (Neso Academy)',
+  },
+  controls: {
+    label: 'Control Systems',
+    videoId: 'HcLYoCmWOjI',
+    title: 'Introduction to Control Systems (Neso Academy)',
+  },
+  motors: {
+    label: '3-Phase Induction Motors',
+    videoId: '59HBoIXzX_c',
+    title: 'How Electric Motors Work — 3 Phase AC Induction Motors',
+  },
+  aerodynamics: {
+    label: 'Aerodynamics (MIT)',
+    videoId: 'lTmFaYV8joA',
+    title: 'Aerodynamics (MIT 16.100) — Lecture 01',
+  },
+  concrete: {
+    label: 'Concrete & Materials (NPTEL)',
+    videoId: 'NNlslLBag5U',
+    title: 'Cement & Concrete — Basic Construction Materials (NPTEL)',
+  },
+};
+
+const LECTURE_KEY_BY_CODE = {
+  // Sem 1 & Sem 2 (Circuital + Core)
+  'PH-101': 'maxwell',
+  'ES-2305': 'thevenin',
+  'CS-101': 'pointers',
+  'MA-101': 'eigenvalues',
+  'CH-101': 'electrochem',
+  'MA-102': 'diffeq',
+  'ES-2306': 'stressStrain',
+  'HS-101': 'llms',
+  'ES-2302': 'stressStrain',
+  // CSE (Sem 3–8)
+  'CSN-3001': 'dsa',
+  'CSN-3004': 'pointers',
+  'AIN-3003': 'neuralNets',
+  'AIN-3004': 'eigenvalues',
+  'AIN-4001': 'os',
+  'AIN-4003': 'dsa',
+  'AIN-4004': 'dbms',
+  'AIN-4005': 'neuralNets',
+  'CSN-5001': 'toc',
+  'AIN-5002': 'neuralNets',
+  'AIN-5004': 'networks',
+  'AIN-5003': 'transformers',
+  'AIE-1001': 'dbms',
+  'AIE-1004': 'transformers',
+  'AIE-1003': 'toc',
+  'CSN-6002': 'toc',
+  'AIE-1008': 'fourier',
+  'AIE-1009': 'transformers',
+  'AIE-1006': 'os',
+  'AIE-1007': 'networks',
+  'AIE-1015': 'llms',
+  'CSP-8001': 'transformers',
+  'CSN-8002': 'networks',
+  'CSN-8003': 'toc',
+  // ECE (Sem 3–8)
+  'ECN-3001': 'thevenin',
+  'ECN-3002': 'signals',
+  'ECN-3003': 'toc',
+  'ECN-3004': 'maxwell',
+  'ECN-4001': 'fourier',
+  'ECN-4002': 'os',
+  'ECN-4003': 'thevenin',
+  'ECN-4004': 'eigenvalues',
+  'ECN-5001': 'fourier',
+  'ECN-5002': 'thevenin',
+  'ECN-5003': 'controls',
+  'ECN-5004': 'maxwell',
+  'ECN-6001': 'signals',
+  'ECN-6002': 'maxwell',
+  'ECN-6003': 'os',
+  'ECN-6004': 'fourier',
+  'ECN-7001': 'networks',
+  'ECN-7002': 'controls',
+  'ECN-7003': 'maxwell',
+  'ECN-7004': 'thevenin',
+  'ECN-8001': 'networks',
+  'ECN-8002': 'thevenin',
+  'ECN-8003': 'signals',
+  'ECP-8004': 'llms',
+  // EE (Sem 3–8)
+  'EEN-3001': 'thevenin',
+  'EEN-3002': 'motors',
+  'EEN-3003': 'signals',
+  'EEN-3004': 'controls',
+  'EEN-4001': 'signals',
+  'EEN-4002': 'maxwell',
+  'EEN-4003': 'motors',
+  'EEN-4004': 'os',
+  'EEN-5001': 'motors',
+  'EEN-5002': 'thevenin',
+  'EEN-5003': 'controls',
+  'EEN-5004': 'motors',
+  'EEN-6001': 'motors',
+  'EEN-6002': 'thevenin',
+  'EEN-6003': 'fourier',
+  'EEN-6004': 'controls',
+  'EEN-7001': 'motors',
+  'EEN-7002': 'controls',
+  'EEN-7003': 'maxwell',
+  'EEN-7004': 'thevenin',
+  'EEN-8001': 'motors',
+  'EEN-8002': 'thevenin',
+  'EEN-8003': 'controls',
+  'EEP-8004': 'llms',
+};
+
+const KEYWORD_LECTURE_RULES = [
+  [/llm|language model|gpt/i, 'llms'],
+  [/transformer|generative|nlp|natural language/i, 'transformers'],
+  [/neural|deep learning|machine learning|artificial intelligence/i, 'neuralNets'],
+  [/data struct|algorithm|oop|object oriented/i, 'dsa'],
+  [/operating system|microprocessor|architecture/i, 'os'],
+  [/database|sql|web tech/i, 'dbms'],
+  [/network|wireless|5g|mobile|distributed|cloud/i, 'networks'],
+  [/computation|compiler|automata|cyber|crypto/i, 'toc'],
+  [/signal|dsp|fourier|vision|image/i, 'fourier'],
+  [/control|robotics|automation|avionics|guidance|mechatron|stability/i, 'controls'],
+  [/motor|machine|power|drive|grid|ev|electric/i, 'motors'],
+  [/aero|flight|propulsion|fluid|cfd|hypersonic|compressible|space|satellite|uav/i, 'aerodynamics'],
+  [/concrete|cement|soil|geotech|building|bridge|civil|highway|foundation|earthquake|irrigation|hydrology/i, 'concrete'],
+  [/stress|strain|solid|strength|struct|mechanics|vibrat|elastic|fracture|forming|material|metallurg|weld|heat|thermo|manufactur|machin|lean|quality|design|cad|foundry|casting/i, 'stressStrain'],
+  [/chem|corros|electro|polymer|battery|bio/i, 'electrochem'],
+  [/differential|ode|calculus|probability/i, 'diffeq'],
+  [/linear algebra|math|matrix|operations research|simulation/i, 'eigenvalues'],
+  [/electromag|maxwell|physics|antenna|microwave|radar|quantum|wave|high voltage/i, 'maxwell'],
+  [/circuit|thevenin|analog|vlsi|asic|cmos|electronics|ieee/i, 'thevenin'],
+  [/program|python|c\+\+|pointer/i, 'pointers'],
 ];
+
+const FALLBACK_KEYS = ['maxwell', 'thevenin', 'pointers', 'eigenvalues', 'dsa', 'neuralNets', 'stressStrain', 'controls'];
+
+function pickLectureKeyForSubject(subject, usedIds) {
+  const code = subject?.code || '';
+  const name = subject?.name || '';
+  const candidates = [];
+
+  if (LECTURE_KEY_BY_CODE[code]) {
+    candidates.push(LECTURE_KEY_BY_CODE[code]);
+  }
+  for (const [regex, key] of KEYWORD_LECTURE_RULES) {
+    if (regex.test(name) || regex.test(code)) {
+      candidates.push(key);
+    }
+  }
+  candidates.push(...FALLBACK_KEYS);
+
+  for (const key of candidates) {
+    const item = VERIFIED_LECTURES[key];
+    if (item && !usedIds.has(item.videoId)) {
+      return item;
+    }
+  }
+  return VERIFIED_LECTURES.maxwell;
+}
+
+function buildSemesterSampleLectures(subjects = []) {
+  const list = Array.isArray(subjects) && subjects.length > 0
+    ? subjects.slice(0, 4)
+    : [
+        { code: 'PH-101', name: 'Engineering Physics' },
+        { code: 'ES-2305', name: 'Intro to Electrical & Electronics Engineering' },
+        { code: 'CS-101', name: 'Computer Programming' },
+        { code: 'MA-101', name: 'Calculus' },
+      ];
+  const usedIds = new Set();
+  return list.map((sub) => {
+    const picked = pickLectureKeyForSubject(sub, usedIds);
+    usedIds.add(picked.videoId);
+    return {
+      label: picked.label,
+      subject: sub.code,
+      videoId: picked.videoId,
+      title: picked.title,
+    };
+  });
+}
 
 function extractVideoId(input = '') {
   const raw = input.trim();
@@ -81,10 +328,20 @@ export default function SaarthiTube() {
   const { profile, subjects, setActiveView, refreshDocuments } = useApp();
   const { showToast } = useToast();
 
+  const sampleLectures = useMemo(() => buildSemesterSampleLectures(subjects), [subjects]);
+
   const [urlInput, setUrlInput] = useState('');
   const [subjectCode, setSubjectCode] = useState(subjects?.[0]?.code || 'GENERAL');
   const [showTranscriptBox, setShowTranscriptBox] = useState(false);
   const [customTranscript, setCustomTranscript] = useState('');
+
+  useEffect(() => {
+    if (subjectCode === 'GENERAL') return;
+    const stillExists = (subjects || []).some((s) => s.code === subjectCode);
+    if (!stillExists) {
+      setSubjectCode(subjects?.[0]?.code || 'GENERAL');
+    }
+  }, [subjects, subjectCode]);
 
   const [analyzing, setAnalyzing] = useState(false);
   const [loadingStage, setLoadingStage] = useState(0);
@@ -380,15 +637,15 @@ export default function SaarthiTube() {
         }}
         className="space-y-2.5 rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-card)] p-3.5 shadow-sm"
       >
-        <div className="flex flex-col gap-2.5 md:flex-row">
-          <div className="relative flex-1">
-            <Youtube className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-red-500" />
+        <div className="flex flex-col gap-2.5 md:flex-row md:items-center">
+          <div className="relative min-w-0 flex-1">
+            <Youtube className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-[#C81E3A]" />
             <input
               type="text"
               value={urlInput}
               onChange={(e) => setUrlInput(e.target.value)}
-              placeholder="Paste any YouTube lecture URL (e.g. youtube.com/watch?v=... or youtu.be/...)"
-              className="w-full rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-elevated)] py-2.5 pl-10 pr-3.5 text-[13.5px] text-[var(--text-primary)] placeholder-[var(--text-muted)] outline-none focus:border-red-500"
+              placeholder="Paste any YouTube lecture URL (youtube.com/watch?v=... or youtu.be/...)"
+              className="w-full min-w-[200px] rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-elevated)] py-2.5 pl-10 pr-3.5 text-[13.5px] text-[var(--text-primary)] placeholder-[var(--text-muted)] outline-none focus:border-[#C81E3A]"
             />
           </div>
 
@@ -396,7 +653,7 @@ export default function SaarthiTube() {
             value={subjectCode}
             onChange={(e) => setSubjectCode(e.target.value)}
             aria-label="Link to PEC Subject"
-            className="rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-3 py-2.5 text-[12.5px] font-medium text-[var(--text-primary)] outline-none focus:border-red-500"
+            className="w-full shrink-0 truncate rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-3 py-2.5 text-[12.5px] font-medium text-[var(--text-primary)] outline-none focus:border-[#C81E3A] md:w-48"
           >
             <option value="GENERAL">General / Any Subject</option>
             {(subjects || []).map((s) => (
@@ -428,10 +685,12 @@ export default function SaarthiTube() {
         {/* Sample lectures + optional transcript toggle */}
         <div className="flex flex-wrap items-center justify-between gap-2 pt-0.5 text-[11.5px]">
           <div className="flex flex-wrap items-center gap-1.5">
-            <span className="text-[var(--text-muted)]">Try a lecture:</span>
-            {SAMPLE_LECTURES.map((sample) => (
+            <span className="text-[var(--text-muted)]">
+              Try a {profile?.semester || 'Sem 1'} lecture:
+            </span>
+            {sampleLectures.map((sample) => (
               <button
-                key={sample.videoId}
+                key={`${sample.subject}-${sample.videoId}`}
                 type="button"
                 onClick={() => {
                   const full = 'https://' + 'www.youtube.com/watch?v=' + sample.videoId;
@@ -508,9 +767,9 @@ export default function SaarthiTube() {
 
             {pack && (
               <div className="space-y-3 border-t border-[var(--border-subtle)] p-4">
-                <div className="flex flex-wrap items-start justify-between gap-2">
-                  <div className="min-w-0 flex-1">
-                    <h2 className="font-serif text-[17px] font-semibold leading-snug text-[var(--text-primary)]">
+                <div className="flex flex-col gap-3">
+                  <div className="min-w-0">
+                    <h2 className="break-words font-serif text-[17px] font-semibold leading-snug text-[var(--text-primary)]">
                       {pack.title}
                     </h2>
                     <p className="mt-0.5 text-[12px] text-[var(--text-muted)]">
@@ -531,7 +790,7 @@ export default function SaarthiTube() {
                     <button
                       type="button"
                       onClick={handleCopyNotes}
-                      className="inline-flex items-center gap-1.5 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-3 py-1.5 text-[12px] font-medium text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
+                      className="inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-3 py-1.5 text-[12px] font-medium text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
                     >
                       {copiedNotes ? (
                         <>

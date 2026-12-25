@@ -488,7 +488,7 @@ export default function Layout({ children }) {
             <div
               role="tablist"
               aria-label="Switch Saarthi App"
-              className="inline-flex items-center rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-sidebar)] p-0.5 text-[11.5px] font-medium"
+              className="inline-flex shrink-0 items-center rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-sidebar)] p-0.5 text-[11.5px] font-medium"
             >
               <button
                 type="button"
@@ -497,13 +497,13 @@ export default function Layout({ children }) {
                 onClick={() => {
                   if (activeView === 'saarthi-tube') setActiveView('dashboard');
                 }}
-                className={`inline-flex items-center gap-1.5 rounded-lg px-2.5 py-1 transition-all ${
+                className={`inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded-lg px-2.5 py-1 transition-all ${
                   activeView !== 'saarthi-tube'
                     ? 'bg-[var(--bg-card)] text-[var(--text-primary)] shadow-sm'
                     : 'text-[var(--text-muted)] hover:text-[var(--text-primary)]'
                 }`}
               >
-                <Sparkles className="h-3.5 w-3.5 text-[var(--accent)]" />
+                <Sparkles className="h-3.5 w-3.5 shrink-0 text-[var(--accent)]" />
                 <span className="hidden sm:inline">PEC-SAARTHI</span>
               </button>
               <button
@@ -511,13 +511,13 @@ export default function Layout({ children }) {
                 role="tab"
                 aria-selected={activeView === 'saarthi-tube'}
                 onClick={() => setActiveView('saarthi-tube')}
-                className={`inline-flex items-center gap-1.5 rounded-lg px-2.5 py-1 transition-all ${
+                className={`inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded-lg px-2.5 py-1 transition-all ${
                   activeView === 'saarthi-tube'
                     ? 'bg-[#C81E3A] text-white shadow-sm'
                     : 'text-[var(--text-muted)] hover:text-[var(--text-primary)]'
                 }`}
               >
-                <Youtube className="h-3.5 w-3.5" />
+                <Youtube className="h-3.5 w-3.5 shrink-0" />
                 <span>SAARTHI TUBE</span>
               </button>
             </div>
