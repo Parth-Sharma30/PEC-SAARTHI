@@ -80,7 +80,16 @@ function buildEmbedUrl(videoId, startSec = 0) {
 export default function SaarthiTube() {
   const { profile, subjects, setActiveView, refreshDocuments } = useApp();
   const { showToast } = useToast();
+
+  const [urlInput, setUrlInput] = useState('');
+  const [subjectCode, setSubjectCode] = useState(subjects?.[0]?.code || 'GENERAL');
+  const [showTranscriptBox, setShowTranscriptBox] = useState(false);
+  const [customTranscript, setCustomTranscript] = useState('');
+
+  const [analyzing, setAnalyzing] = useState(false);
   const [loadingStage, setLoadingStage] = useState(0);
+  const [error, setError] = useState('');
+  const [pack, setPack] = useState(null);
 
   useEffect(() => {
     if (!analyzing) {
@@ -94,15 +103,6 @@ export default function SaarthiTube() {
     ];
     return () => timers.forEach(clearTimeout);
   }, [analyzing]);
-
-  const [urlInput, setUrlInput] = useState('');
-  const [subjectCode, setSubjectCode] = useState(subjects?.[0]?.code || 'GENERAL');
-  const [showTranscriptBox, setShowTranscriptBox] = useState(false);
-  const [customTranscript, setCustomTranscript] = useState('');
-
-  const [analyzing, setAnalyzing] = useState(false);
-  const [error, setError] = useState('');
-  const [pack, setPack] = useState(null);
 
   const [activeTab, setActiveTab] = useState('notes');
   const [seekSeconds, setSeekSeconds] = useState(0);

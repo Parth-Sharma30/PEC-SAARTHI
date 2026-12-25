@@ -1,4 +1,4 @@
-import { lazy, Suspense } from 'react';
+import { Component, lazy, Suspense } from 'react';
 import { AppProvider, useApp } from './context/AppContext';
 import { ToastProvider } from './context/ToastContext';
 import Layout from './components/Layout';
@@ -27,8 +27,46 @@ function ViewFallback() {
   );
 }
 
+class ViewErrorBoundary extends Component {
+  constructor(props) {
+    super(props);
+    this.state = { hasError: false, message: '' };
+  }
+  static getDerivedStateFromError(error) {
+    return { hasError: true, message: error?.message || 'Unexpected view error' };
+  }
+  componentDidUpdate(prevProps) {
+    if (prevProps.resetKey !== this.props.resetKey && this.state.hasError) {
+      this.setState({ hasError: false, message: '' });
+    }
+  }
+  render() {
+    if (this.state.hasError) {
+      return (
+        <div className="mx-auto my-12 max-w-md rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-card)] p-6 text-center shadow-sm">
+          <p className="font-serif text-xl font-medium text-[var(--text-primary)]">
+            Something went wrong loading this view
+          </p>
+          <p className="mt-2 text-xs text-[var(--text-muted)]">{this.state.message}</p>
+          <button
+            type="button"
+            onClick={() => {
+              this.setState({ hasError: false, message: '' });
+              this.props.onRecover?.();
+            }}
+            className="mt-4 rounded-xl bg-[var(--accent)] px-4 py-2 text-xs font-semibold text-white hover:bg-[var(--accent-hover)]"
+          >
+            Return to Dashboard
+          </button>
+        </div>
+      );
+    }
+    return this.props.children;
+  }
+}
+
 function AppShell() {
-  const { profile, activeView } = useApp();
+  const { profile, activeView, setActiveView } = useApp();
 
   if (!profile.onboardingComplete) {
     return (
@@ -74,7 +112,9 @@ function AppShell() {
   return (
     <>
       <Layout>
-        <Suspense fallback={<ViewFallback />}>{viewContent}</Suspense>
+        <ViewErrorBoundary resetKey={activeView} onRecover={() => setActiveView('dashboard')}>
+          <Suspense fallback={<ViewFallback />}>{viewContent}</Suspense>
+        </ViewErrorBoundary>
       </Layout>
       <AuthModal />
     </>
