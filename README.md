@@ -1,10 +1,12 @@
 <div align="center">
 
-# PEC-SAARTHI — AI Study Assistant
+# PEC-SAARTHI & SAARTHI TUBE — 2-App AI Study Ecosystem
 
-**An institute-wide, syllabus-aware, multimodal AI Study Companion built for students at Punjab Engineering College (PEC), Chandigarh.**
+### Built by **Team XXXTEAMXXX** · Ideathon 6.0 (PEC Chandigarh)
 
-`Live PWA` · `Neon PostgreSQL` · `6-Digit Email OTP` · `Gemini Multimodal + RAG` · `Mermaid.js Diagrams` · `Excalidraw Whiteboard`
+**An institute-wide, syllabus-aware, multimodal AI Study Platform + Always-On YouTube Study Companion built for Punjab Engineering College (PEC), Chandigarh.**
+
+`Team XXXTEAMXXX` · `2-App Ecosystem` · `SAARTHI TUBE + Chrome Side Panel` · `Neon PostgreSQL` · `6-Digit Email OTP` · `Gemini Multimodal + RAG` · `Mermaid.js Diagrams` · `Excalidraw Whiteboard`
 
 [Key Features](#key-features) · [System Architecture](#system-architecture) · [Build Journey](#our-build-journey) · [Tech Stack](#tech-stack) · [Local Setup](#local-development) · [Team Repo](https://github.com/Ideathon-6-0/XXXTeamXXX)
 
@@ -19,11 +21,12 @@ PEC-SAARTHI is **live in production**, backed by **Neon PostgreSQL** and **real 
 - **Frontend PWA:** `pec-saarthi.onrender.com`
 - **Backend API:** [https://pec-saarthi-api.onrender.com](https://pec-saarthi-api.onrender.com) *(check `/api/health` for live `"database": "postgresql"`, `"email_otp_configured": true`, and `"documents_count": 198`, and `/docs` for interactive Swagger API docs)*
 
-### Quick 4-Step Demo Flow
+### Quick 5-Step Demo Flow
 1. **Create a Verified Account with Real Email OTP:** Click **Create Account** → enter your email and a strong password (live 5-segment strength meter) → receive a **real 6-digit PEC-SAARTHI OTP** in your inbox within seconds → verify and sign in.
-2. **Ask a Syllabus Question + Technical Diagram:** Open **AI Study Room** → ask *"Explain Maxwell's displacement current with a diagram"* or *"How does a B-Tree split work?"* → inspect the **grounded syllabus citation**, **theme-aware Mermaid.js SVG diagram** (zoom, copy, 1-click SVG download), and test **Listen Aloud** (live 5-bar sound-wave equalizer).
-3. **Collaborate on the Excalidraw-Style Whiteboard:** Open **Group Study** → toggle **Fullscreen**, draw shapes/arrows/text or sketch an equation → click **Ask @Saarthi AI** to let Gemini Vision solve directly from your whiteboard snapshot.
-4. **Switch Study Moods:** On the **Dashboard**, switch between **Warm · Terracotta**, **Creative · Plum**, **Minimal · Graphite**, and **✦ Astral · Starlight** (live parallax starfield sky + toggleable stardust comet cursor trail).
+2. **Switch to SAARTHI TUBE (1-Click Topbar Switcher):** Click **`▶ SAARTHI TUBE`** in the top bar → paste any YouTube lecture URL (or click a sample PEC lecture) → get **clickable `[MM:SS]` timestamped short notes**, **flip flashcards**, **5-question MCQ quiz**, **Mermaid diagram**, and **Ask-the-Video AI chat** → click **Sync to PEC-SAARTHI Vault** to save directly into your RAG vault *(or load `extension/` in Chrome to pin it beside YouTube as a real Side Panel!)*.
+3. **Ask a Syllabus Question + Technical Diagram:** Switch back to **PEC-SAARTHI** → open **AI Study Room** → ask *"Explain Maxwell's displacement current with a diagram"* or *"How does a B-Tree split work?"* → inspect the **grounded syllabus citation**, **theme-aware Mermaid.js SVG diagram** (zoom, copy, 1-click SVG download), and test **Listen Aloud** (live 5-bar sound-wave equalizer).
+4. **Collaborate on the Excalidraw-Style Whiteboard:** Open **Group Study** → toggle **Fullscreen**, draw shapes/arrows/text or sketch an equation → click **Ask @Saarthi AI** to let Gemini Vision solve directly from your whiteboard snapshot.
+5. **Switch Study Moods:** On the **Dashboard**, switch between **Warm · Terracotta**, **Creative · Plum**, **Minimal · Graphite**, and **✦ Astral · Starlight** (live parallax starfield sky + toggleable stardust comet cursor trail).
 
 ---
 
@@ -76,23 +79,30 @@ Engineering students at PEC juggle scattered syllabus PDFs, handwritten notes, P
   - **PBKDF2-HMAC-SHA256** (120,000 iterations + per-user random salt) and **HMAC-SHA256** signed session tokens
   - **Live 6-Digit Email OTP Verification:** Salted SHA-256 hashed OTPs stored in `email_otps` with 10-minute expiry, max 5 attempts, and 30-second resend cooldown — delivered over HTTPS via **Brevo API** (with **Resend API** and **SMTP** fallbacks).
 
+### 6. SAARTHI TUBE — 2nd Companion App & Chrome Side Panel Extension
+- **1-Click Ecosystem Switcher (`PEC-SAARTHI ⇄ ▶ SAARTHI TUBE`):** Switch seamlessly between the main study workspace and the YouTube Lecture Companion from the topbar — sharing one login, one Neon PostgreSQL database, and one FastAPI backend.
+- **Web Split-Screen Studio (`src/views/SaarthiTube.jsx`):** Embedded YouTube player on the left + 5-tab live AI companion on the right (**Timestamped Short Notes**, **Interactive Flip Flashcards**, **5-MCQ Self-Check Quiz**, **Mermaid Concept Diagram**, and **Ask-the-Video Chat**). Clicking any `[MM:SS]` chip jumps the video straight to that second.
+- **1-Click Sync to PEC-SAARTHI RAG Vault:** Saves any video's timestamped notes & formulas directly into your `documents` vault and indexes embeddings so you can query them inside **AI Study Room**.
+- **Always-On Chrome Side Panel Extension (`extension/` — Manifest V3):** Docks on the right side of Chrome while watching YouTube, auto-detects the active video tab, extracts captions directly in-browser (immune to cloud IP rate limits), seeks the live `<video>` element on timestamp click, and syncs to PEC-SAARTHI.
+
 ---
 
 ## System Architecture
 
 ```mermaid
 flowchart LR
-    U["PEC Student Browser / PWA"] -->|"HTTPS + WSS"| FE["React 18 + Vite Frontend (Render)"]
-    FE -->|"REST API + Bearer Token"| API["FastAPI Backend (Render)"]
+    U["PEC Student Browser / PWA"] -->|"1-Click Switcher"| FE["PEC-SAARTHI + SAARTHI TUBE Web (Render)"]
+    EXT["SAARTHI TUBE Chrome Side Panel (Manifest V3)"] -->|"In-Browser Captions + REST"| API["Shared FastAPI Backend (Render)"]
+    FE -->|"REST API + Bearer Token"| API
     FE -->|"WebSocket /ws/room/{code}"| WS["Real-Time Room Manager"]
     WS --> API
 
     API --> RAG["Hybrid Vector RAG Engine"]
-    API --> AI["Multimodal AI Engine"]
+    API --> AI["Multimodal AI + YouTube Engine"]
     API --> AUTH["PBKDF2 + HMAC + Email OTP"]
 
     RAG -->|"Embeddings + Cosine Similarity"| GEM["Google Gemini API"]
-    AI -->|"Study Cards, Mermaid, Vision"| GEM
+    AI -->|"Study Cards, Mermaid, Vision, YT Kits"| GEM
     AUTH -->|"HTTPS Port 443"| MAIL["Brevo / Resend OTP Delivery"]
     API -->|"psycopg[binary] Pooled"| DB["Neon PostgreSQL (SQLite Local Fallback)"]
 ```
@@ -111,6 +121,7 @@ How **PEC-SAARTHI** evolved from an initial prototype into a full production pla
 | **Phase 4** | **Study Experience & Visual Polish** | Added **4 Study Moods** (including the custom HTML5 Canvas **`✦ Astral · Starlight`** sky), **Voice Input & Read-Aloud** with live sound-wave bars, **Exam Radar**, and lazy-loaded theme-aware **Mermaid.js SVG technical diagrams** (zoom + download). |
 | **Phase 5** | **Mentor Review & Hardening** | Acted on mentor feedback: hardened Auth with strict email/password rules + strength meter, upgraded Gemini Vision error diagnostics, removed seeded demo clutter from Group Study chat, and upgraded the whiteboard into an **Excalidraw-style canvas** (Fullscreen, Shapes, Text, Undo/Redo). |
 | **Phase 6** | **Cloud Production Launch** | Migrated from ephemeral disk storage to **Neon PostgreSQL (Singapore)** via a dual Postgres/SQLite adapter, and launched **live 6-digit Email OTP verification** over **Brevo HTTPS API** (overcoming Render free-tier outbound SMTP port restrictions). |
+| **Phase 7** | **2-App Ecosystem: SAARTHI TUBE** | Launched **SAARTHI TUBE** with a 1-click topbar app switcher (`PEC-SAARTHI ⇄ SAARTHI TUBE`), split-screen YouTube study studio (timestamped notes, flashcards, quiz, Mermaid diagram, Ask-the-Video chat, RAG Vault sync), and a real **Chrome Manifest V3 Side Panel Extension** (`extension/`). |
 
 ---
 
@@ -119,7 +130,8 @@ How **PEC-SAARTHI** evolved from an initial prototype into a full production pla
 | Layer | Technologies |
 | :--- | :--- |
 | **Frontend** | React `18.3`, Vite `6.3`, Tailwind CSS `3.4`, Mermaid.js `13.0`, Recharts `2.15`, Lucide Icons `0.511`, HTML5 Canvas, Web Speech API |
-| **Backend** | Python 3, FastAPI, Uvicorn, Pydantic, WebSockets, `pypdf`, `google-genai`, `psycopg[binary]` |
+| **Chrome Extension** | Chrome Manifest V3 (`sidePanel`, `tabs`, `scripting`, `storage`) — Vanilla HTML/CSS/JS, zero build dependencies |
+| **Backend** | Python 3, FastAPI, Uvicorn, Pydantic, WebSockets, `pypdf`, `google-genai`, `psycopg[binary]`, `youtube-transcript-api` |
 | **AI & RAG** | Google Gemini (`gemini-3.1-flash-lite` + `gemini-embedding-001`), Hybrid Semantic + Keyword Vector Search, Gemini Vision |
 | **Database** | **Neon PostgreSQL** (Production, pooled TLS) with automatic **SQLite (WAL mode)** local fallback |
 | **Email OTP** | **Brevo Transactional HTTPS API** (`BREVO_API_KEY`) with **Resend HTTPS API** and **SMTP** fallbacks |
@@ -132,20 +144,25 @@ How **PEC-SAARTHI** evolved from an initial prototype into a full production pla
 ```text
 PEC-SAARTHI/
 ├── backend/
-│   ├── main.py              # FastAPI routes, Auth, Email OTP, WebSockets, Health API
+│   ├── main.py              # FastAPI routes, Auth, Email OTP, WebSockets, SAARTHI TUBE, Health API
 │   ├── database.py          # Dual PostgreSQL (Neon) / SQLite adapter + schema & CRUD
 │   ├── ai_engine.py         # Multimodal Gemini engine (RAG Q&A, Mermaid, Vision, Mocks)
+│   ├── youtube_engine.py    # SAARTHI TUBE transcript extraction & Gemini study-pack engine
 │   ├── rag_engine.py        # Hybrid semantic vector + keyword retrieval
 │   ├── ws_rooms.py          # Real-time WebSocket Group Study room manager
 │   ├── pdf_parser.py        # PDF text extraction & page chunking
 │   ├── seed_data.py         # 64 PEC combos + 198 official syllabus documents seeder
-│   └── requirements.txt     # Python dependencies (including psycopg[binary])
+│   └── requirements.txt     # Python dependencies (psycopg[binary], youtube-transcript-api, etc.)
 ├── src/
-│   ├── views/               # Code-split views (Dashboard, AIStudyRoom, GroupStudy, CGPARoadmap, etc.)
-│   ├── components/          # AuthModal (2-step OTP), ConceptDiagram (Mermaid), AstralSkyCanvas, Layout
+│   ├── views/               # Code-split views (Dashboard, AIStudyRoom, SaarthiTube, GroupStudy, etc.)
+│   ├── components/          # Layout (2-app switcher), AuthModal (2-step OTP), ConceptDiagram, AstralSkyCanvas
 │   ├── context/             # Global AppContext (auth, profile, 4 study moods, syllabus state)
 │   ├── api/                 # API + WebSocket client (src/api/client.js)
 │   └── data/                # PEC branches, semesters, credits, and curriculum mappings
+├── extension/               # SAARTHI TUBE Chrome Side Panel Extension (Manifest V3)
+│   ├── manifest.json        # Side Panel permissions & service worker config
+│   ├── background.js        # Opens side panel on toolbar icon click
+│   └── sidepanel.{html,css,js} # Auto-detect YouTube tab, browser captions, live seek, Vault sync
 ├── render.yaml              # Render deployment blueprint
 └── package.json             # Frontend scripts & dependencies
 ```
@@ -191,12 +208,18 @@ npm run dev
 ```
 Open `http://localhost:5173`.
 
+### 3. SAARTHI TUBE Chrome Side Panel Extension
+1. Open `chrome://extensions` in Chrome and enable **Developer mode**.
+2. Click **Load unpacked** and select the `extension/` folder from this repository.
+3. Open any YouTube study lecture and click the **SAARTHI TUBE** icon to dock the AI companion right beside YouTube.
+
 ---
 
-## Ideathon 6.0 — Built for PEC Chandigarh
+## Ideathon 6.0 — Team XXXTEAMXXX
 
-Built for **Ideathon 6.0** at **Punjab Engineering College (PEC), Chandigarh**.
+Built by **Team XXXTEAMXXX** for **Ideathon 6.0** at **Punjab Engineering College (PEC), Chandigarh**.
 
+- **Team Name:** **XXXTEAMXXX**
 - **Official Ideathon Repo:** [`Ideathon-6-0/XXXTeamXXX`](https://github.com/Ideathon-6-0/XXXTeamXXX)
 - **Live App:** `pec-saarthi.onrender.com`
 - **Mentor:** Kanavpreet Singh
