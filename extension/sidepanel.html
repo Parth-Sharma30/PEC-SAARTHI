@@ -1,0 +1,67 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>SAARTHI TUBE — Side Companion</title>
+    <link rel="stylesheet" href="sidepanel.css" />
+  </head>
+  <body>
+    <header class="topbar">
+      <div class="brand">
+        <span class="badge-yt">▶</span>
+        <div>
+          <div class="title">SAARTHI TUBE</div>
+          <div class="subtitle">PEC-SAARTHI Side Companion</div>
+        </div>
+      </div>
+      <button id="btnOpenMain" class="btn-ghost" title="Switch to PEC-SAARTHI">
+        PEC-SAARTHI ↗
+      </button>
+    </header>
+
+    <section class="video-bar">
+      <div class="video-status">
+        <span id="detectedTitle" class="detected-title">Open a YouTube lecture tab...</span>
+        <button id="btnDetect" class="btn-mini" title="Refresh active tab">↻ Detect</button>
+      </div>
+      <div class="controls">
+        <input
+          id="urlInput"
+          type="text"
+          placeholder="Auto-detected or paste YouTube URL..."
+        />
+        <button id="btnAnalyze" class="btn-primary">Generate</button>
+      </div>
+      <div id="errorBox" class="error-box hidden"></div>
+      <div id="syncBar" class="sync-bar hidden">
+        <span id="groundingBadge" class="pill">Transcript Grounded</span>
+        <button id="btnSyncVault" class="btn-accent">Save to PEC-SAARTHI</button>
+      </div>
+      <div id="syncMsg" class="sync-msg hidden"></div>
+    </section>
+
+    <nav class="tabs" role="tablist">
+      <button class="tab active" data-tab="notes">Notes</button>
+      <button class="tab" data-tab="flashcards">Flashcards</button>
+      <button class="tab" data-tab="quiz">Quiz</button>
+      <button class="tab" data-tab="chat">Ask Video</button>
+    </nav>
+
+    <main id="content" class="content">
+      <div class="empty-state">
+        <p><strong>Ready beside your YouTube lecture.</strong></p>
+        <p>Click <em>Generate</em> to create timestamped short notes, flashcards, and MCQs. Click any timestamp to jump the YouTube video live!</p>
+      </div>
+    </main>
+
+    <footer id="chatFooter" class="chat-footer hidden">
+      <form id="chatForm" class="chat-form">
+        <input id="chatInput" type="text" placeholder="Ask about this lecture..." />
+        <button type="submit" class="btn-primary">Ask</button>
+      </form>
+    </footer>
+
+    <script src="sidepanel.js"></script>
+  </body>
+</html>

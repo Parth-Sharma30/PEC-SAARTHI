@@ -1,0 +1,27 @@
+{
+  "manifest_version": 3,
+  "name": "SAARTHI TUBE — PEC-SAARTHI YouTube Study Companion",
+  "version": "1.0.0",
+  "description": "Always-on Chrome Side Panel companion for YouTube lectures: timestamped short notes, flashcards, quizzes, and 1-click sync to PEC-SAARTHI.",
+  "permissions": [
+    "sidePanel",
+    "activeTab",
+    "tabs",
+    "scripting",
+    "storage"
+  ],
+  "host_permissions": [
+    "https://pec-saarthi-api.onrender.com/*",
+    "http://localhost:8000/*",
+    "http://127.0.0.1:8000/*"
+  ],
+  "background": {
+    "service_worker": "background.js"
+  },
+  "action": {
+    "default_title": "Open SAARTHI TUBE Side Panel"
+  },
+  "side_panel": {
+    "default_path": "sidepanel.html"
+  }
+}

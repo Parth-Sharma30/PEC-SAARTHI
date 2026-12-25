@@ -6,6 +6,7 @@ import AuthModal from './components/AuthModal';
 import Dashboard from './views/Dashboard';
 
 const AIStudyRoom = lazy(() => import('./views/AIStudyRoom'));
+const SaarthiTube = lazy(() => import('./views/SaarthiTube'));
 const GroupStudy = lazy(() => import('./views/GroupStudy'));
 const CGPARoadmap = lazy(() => import('./views/CGPARoadmap'));
 const DailyTracker = lazy(() => import('./views/DailyTracker'));
@@ -41,6 +42,9 @@ function AppShell() {
   switch (activeView) {
     case 'study-room':
       viewContent = <AIStudyRoom />;
+      break;
+    case 'saarthi-tube':
+      viewContent = <SaarthiTube />;
       break;
     case 'group-study':
       viewContent = <GroupStudy />;

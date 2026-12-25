@@ -416,3 +416,101 @@ export function importCommunityNote(noteId) {
     25000
   );
 }
+
+// ==================== SAARTHI TUBE (YouTube Study Companion) ====================
+export function analyzeYoutubeVideo({
+  url,
+  transcript = '',
+  subjectCode = 'GENERAL',
+  studentYear = '1st Year',
+  studentBranch = 'CSE',
+  title = '',
+  channel = '',
+}) {
+  const token = getAuthToken();
+  const headers = { 'Content-Type': 'application/json' };
+  if (token) headers.Authorization = `Bearer ${token}`;
+  return requestJson(
+    '/api/youtube/analyze',
+    {
+      method: 'POST',
+      headers,
+      body: JSON.stringify({
+        url,
+        transcript,
+        subjectCode,
+        studentYear,
+        studentBranch,
+        title,
+        channel,
+      }),
+    },
+    60000
+  );
+}
+
+export function askYoutubeVideo({
+  videoId,
+  title = 'YouTube Lecture',
+  question,
+  notesSummary = '',
+  transcriptSnippet = '',
+  currentSeconds = 0,
+  studentYear = '1st Year',
+  studentBranch = 'CSE',
+}) {
+  return requestJson(
+    '/api/youtube/chat',
+    {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        videoId,
+        title,
+        question,
+        notesSummary,
+        transcriptSnippet,
+        currentSeconds,
+        studentYear,
+        studentBranch,
+      }),
+    },
+    30000
+  );
+}
+
+export function fetchYoutubeHistory(limit = 12) {
+  const token = getAuthToken();
+  const headers = token ? { Authorization: `Bearer ${token}` } : {};
+  return requestJson(`/api/youtube/history?limit=${limit}`, { method: 'GET', headers }, 8000);
+}
+
+export function saveYoutubeToVault({
+  videoId,
+  title,
+  channel = 'YouTube',
+  subjectCode = 'PH-101',
+  tldr = '',
+  shortNotes = [],
+  keyFormulas = [],
+  examTips = [],
+}) {
+  return requestJson(
+    '/api/youtube/save-to-vault',
+    {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        videoId,
+        title,
+        channel,
+        subjectCode,
+        tldr,
+        shortNotes,
+        keyFormulas,
+        examTips,
+      }),
+    },
+    25000
+  );
+}

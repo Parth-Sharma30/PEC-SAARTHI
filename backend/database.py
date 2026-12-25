@@ -325,6 +325,22 @@ def init_db() -> None:
 
             CREATE INDEX IF NOT EXISTS idx_community_notes_filters
                 ON community_notes (year, branch, subject_code, doc_type);
+
+            CREATE TABLE IF NOT EXISTS youtube_notes (
+                id TEXT PRIMARY KEY,
+                user_id TEXT DEFAULT '',
+                video_id TEXT NOT NULL,
+                video_url TEXT NOT NULL,
+                title TEXT NOT NULL,
+                channel TEXT DEFAULT '',
+                subject_code TEXT DEFAULT 'GENERAL',
+                transcript_source TEXT DEFAULT 'youtube',
+                summary_json TEXT NOT NULL,
+                created_at TEXT NOT NULL
+            );
+
+            CREATE INDEX IF NOT EXISTS idx_youtube_notes_created
+                ON youtube_notes (created_at);
             """
         )
         if not is_postgres():
@@ -710,6 +726,92 @@ def delete_email_otp(email: str) -> None:
     with get_connection() as conn:
         conn.execute("DELETE FROM email_otps WHERE email = ?", (clean_email,))
         conn.commit()
+
+
+def format_youtube_note_row(row: Any) -> dict[str, Any]:
+    try:
+        summary = json.loads(row["summary_json"] or "{}")
+    except json.JSONDecodeError:
+        summary = {}
+    return {
+        "id": row["id"],
+        "userId": row["user_id"] or "",
+        "videoId": row["video_id"],
+        "videoUrl": row["video_url"],
+        "title": row["title"],
+        "channel": row["channel"] or "",
+        "subjectCode": row["subject_code"] or "GENERAL",
+        "transcriptSource": row["transcript_source"] or "youtube",
+        "summary": summary,
+        "createdAt": row["created_at"],
+    }
+
+
+def save_youtube_note(
+    note_id: str,
+    video_id: str,
+    video_url: str,
+    title: str,
+    channel: str,
+    subject_code: str,
+    transcript_source: str,
+    summary_payload: dict[str, Any],
+    user_id: str = "",
+) -> dict[str, Any]:
+    now = utc_now_iso()
+    with get_connection() as conn:
+        conn.execute(
+            """
+            INSERT INTO youtube_notes
+                (id, user_id, video_id, video_url, title, channel, subject_code, transcript_source, summary_json, created_at)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+            ON CONFLICT(id) DO UPDATE SET
+                title = excluded.title,
+                channel = excluded.channel,
+                subject_code = excluded.subject_code,
+                transcript_source = excluded.transcript_source,
+                summary_json = excluded.summary_json,
+                created_at = excluded.created_at
+            """,
+            (
+                note_id,
+                user_id or "",
+                video_id,
+                video_url,
+                title,
+                channel or "",
+                subject_code or "GENERAL",
+                transcript_source or "youtube",
+                json.dumps(summary_payload, ensure_ascii=False),
+                now,
+            ),
+        )
+        conn.commit()
+        row = conn.execute("SELECT * FROM youtube_notes WHERE id = ?", (note_id,)).fetchone()
+    return format_youtube_note_row(row)
+
+
+def list_youtube_notes(user_id: str = "", limit: int = 20) -> list[dict[str, Any]]:
+    with get_connection() as conn:
+        if user_id:
+            rows = conn.execute(
+                "SELECT * FROM youtube_notes WHERE user_id = ? OR user_id = '' ORDER BY created_at DESC LIMIT ?",
+                (user_id, limit),
+            ).fetchall()
+        else:
+            rows = conn.execute(
+                "SELECT * FROM youtube_notes ORDER BY created_at DESC LIMIT ?",
+                (limit,),
+            ).fetchall()
+    return [format_youtube_note_row(r) for r in rows]
+
+
+def get_youtube_note(note_id: str) -> dict[str, Any] | None:
+    if not note_id:
+        return None
+    with get_connection() as conn:
+        row = conn.execute("SELECT * FROM youtube_notes WHERE id = ?", (note_id,)).fetchone()
+    return format_youtube_note_row(row) if row else None
 
 
 def _migrate_users_email_verified(conn: Any) -> None:

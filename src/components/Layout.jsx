@@ -27,6 +27,8 @@ import {
   LogIn,
   LogOut,
   CheckCircle2,
+  Youtube,
+  PlayCircle,
 } from 'lucide-react';
 import SaarthiLogo from './SaarthiLogo';
 import ExamRadarDrawer from './ExamRadarDrawer';
@@ -37,6 +39,7 @@ import { getDefaultSemesterForYear } from '../data/pecStudyData';
 const PRIMARY_NAV = [
   { id: 'dashboard', label: 'Dashboard', icon: LayoutDashboard },
   { id: 'study-room', label: 'AI Study Room', icon: Sparkles },
+  { id: 'saarthi-tube', label: 'SAARTHI TUBE', icon: PlayCircle, badge: 'APP' },
   { id: 'group-study', label: 'Group Study', icon: Users },
   { id: 'cgpa-roadmap', label: 'CGPA Roadmap', icon: TrendingUp },
   { id: 'daily-tracker', label: 'Daily Tracker', icon: CalendarCheck2 },
@@ -46,6 +49,7 @@ const PRIMARY_NAV = [
 const VIEW_TITLES = {
   dashboard: 'Dashboard',
   'study-room': 'AI Study Room',
+  'saarthi-tube': 'SAARTHI TUBE',
   'group-study': 'Group Study',
   'cgpa-roadmap': 'CGPA Roadmap',
   'daily-tracker': 'Daily Tracker',
@@ -422,11 +426,46 @@ export default function Layout({ children }) {
                 <PanelLeftOpen className="h-4 w-4" />
               </button>
             )}
-            <div className="flex min-w-0 items-center gap-1.5 text-[13px]">
-              <span className="hidden font-serif text-[14.5px] font-medium tracking-tight text-[var(--text-secondary)] sm:inline">
-                PEC-SAARTHI
-              </span>
-              <ChevronRight className="hidden h-3.5 w-3.5 shrink-0 text-[var(--text-muted)] sm:inline" />
+            {/* 2-App Ecosystem Switcher: PEC-SAARTHI <-> SAARTHI TUBE */}
+            <div
+              role="tablist"
+              aria-label="Switch Saarthi App"
+              className="inline-flex items-center rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-sidebar)] p-0.5 text-[11.5px] font-medium"
+            >
+              <button
+                type="button"
+                role="tab"
+                aria-selected={activeView !== 'saarthi-tube'}
+                onClick={() => {
+                  if (activeView === 'saarthi-tube') setActiveView('dashboard');
+                }}
+                className={`inline-flex items-center gap-1.5 rounded-lg px-2.5 py-1 transition-all ${
+                  activeView !== 'saarthi-tube'
+                    ? 'bg-[var(--bg-card)] text-[var(--text-primary)] shadow-sm'
+                    : 'text-[var(--text-muted)] hover:text-[var(--text-primary)]'
+                }`}
+              >
+                <Sparkles className="h-3.5 w-3.5 text-[var(--accent)]" />
+                <span className="hidden sm:inline">PEC-SAARTHI</span>
+              </button>
+              <button
+                type="button"
+                role="tab"
+                aria-selected={activeView === 'saarthi-tube'}
+                onClick={() => setActiveView('saarthi-tube')}
+                className={`inline-flex items-center gap-1.5 rounded-lg px-2.5 py-1 transition-all ${
+                  activeView === 'saarthi-tube'
+                    ? 'bg-red-600 text-white shadow-sm'
+                    : 'text-[var(--text-muted)] hover:text-[var(--text-primary)]'
+                }`}
+              >
+                <Youtube className="h-3.5 w-3.5" />
+                <span>SAARTHI TUBE</span>
+              </button>
+            </div>
+
+            <div className="hidden min-w-0 items-center gap-1.5 text-[13px] md:flex">
+              <ChevronRight className="h-3.5 w-3.5 shrink-0 text-[var(--text-muted)]" />
               <span className="truncate font-medium text-[var(--text-primary)]">
                 {currentViewTitle}
               </span>

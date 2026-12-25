@@ -61,9 +61,12 @@ from database import (
     get_email_otp,
     get_user_by_email,
     get_user_by_id,
+    get_youtube_note,
     increment_email_otp_attempts,
     init_db,
     list_community_notes,
+    list_youtube_notes,
+    save_youtube_note,
     upsert_email_otp,
     upvote_community_note,
     utc_now_iso,
@@ -71,6 +74,7 @@ from database import (
 from pdf_parser import _split_text_into_pages, extract_pages, format_file_size
 from rag_engine import EMBED_MODEL, index_document_embeddings
 from seed_data import seed_if_empty
+from youtube_engine import analyze_youtube_video, ask_youtube_video
 
 load_dotenv(BACKEND_DIR / ".env")
 
@@ -1431,5 +1435,165 @@ async def ws_study_room(
         await room_manager.disconnect(websocket, room_code)
     except Exception:
         await room_manager.disconnect(websocket, room_code)
+
+
+# ==================== SAARTHI TUBE (YouTube Study Companion) ====================
+class YouTubeAnalyzeRequest(BaseModel):
+    url: str = Field(..., min_length=5)
+    transcript: str = ""
+    subjectCode: str = "GENERAL"
+    studentYear: str = "1st Year"
+    studentBranch: str = "CSE"
+    title: str = ""
+    channel: str = ""
+
+
+class YouTubeChatRequest(BaseModel):
+    videoId: str = Field(..., min_length=3)
+    title: str = "YouTube Lecture"
+    question: str = Field(..., min_length=1)
+    notesSummary: str = ""
+    transcriptSnippet: str = ""
+    currentSeconds: int = 0
+    studentYear: str = "1st Year"
+    studentBranch: str = "CSE"
+
+
+class YouTubeSaveToVaultRequest(BaseModel):
+    videoId: str = Field(..., min_length=3)
+    title: str = Field(..., min_length=1)
+    channel: str = "YouTube"
+    subjectCode: str = "PH-101"
+    tldr: str = ""
+    shortNotes: list[dict[str, Any]] = Field(default_factory=list)
+    keyFormulas: list[dict[str, Any]] = Field(default_factory=list)
+    examTips: list[str] = Field(default_factory=list)
+
+
+def _optional_user_id(request: Request) -> str:
+    auth = request.headers.get("authorization") or ""
+    if auth.lower().startswith("bearer "):
+        payload = _decode_session_token(auth[7:].strip())
+        if payload and payload.get("sub"):
+            return str(payload["sub"])
+    return ""
+
+
+@app.post("/api/youtube/analyze")
+def youtube_analyze(payload: YouTubeAnalyzeRequest, request: Request) -> dict[str, Any]:
+    try:
+        pack = analyze_youtube_video(
+            url_or_id=payload.url,
+            transcript_override=payload.transcript,
+            subject_code=(payload.subjectCode or "GENERAL").strip().upper(),
+            student_year=payload.studentYear or "1st Year",
+            student_branch=payload.studentBranch or "CSE",
+            title_override=payload.title or "",
+            channel_override=payload.channel or "",
+        )
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc))
+
+    user_id = _optional_user_id(request)
+    note_id = f"yt-{pack['videoId']}-{user_id[:8] if user_id else 'pub'}"
+    if not pack.get("aiFallback"):
+        saved = save_youtube_note(
+            note_id=note_id,
+            video_id=pack["videoId"],
+            video_url=pack["videoUrl"],
+            title=pack["title"],
+            channel=pack["channel"],
+            subject_code=(payload.subjectCode or "GENERAL").strip().upper(),
+            transcript_source=pack.get("transcriptSource", "youtube"),
+            summary_payload=pack,
+            user_id=user_id,
+        )
+        pack["noteId"] = saved["id"]
+    else:
+        pack["noteId"] = ""
+    return pack
+
+
+@app.post("/api/youtube/chat")
+def youtube_chat(payload: YouTubeChatRequest) -> dict[str, Any]:
+    return ask_youtube_video(
+        video_id=payload.videoId.strip(),
+        title=payload.title.strip() or "YouTube Lecture",
+        question=payload.question.strip(),
+        notes_summary=payload.notesSummary or "",
+        transcript_snippet=payload.transcriptSnippet or "",
+        current_seconds=max(0, int(payload.currentSeconds or 0)),
+        student_year=payload.studentYear or "1st Year",
+        student_branch=payload.studentBranch or "CSE",
+    )
+
+
+@app.get("/api/youtube/history")
+def youtube_history(request: Request, limit: int = 15) -> list[dict[str, Any]]:
+    user_id = _optional_user_id(request)
+    return list_youtube_notes(user_id=user_id, limit=max(1, min(limit, 30)))
+
+
+@app.post("/api/youtube/save-to-vault")
+def youtube_save_to_vault(payload: YouTubeSaveToVaultRequest) -> dict[str, Any]:
+    subject_code = (payload.subjectCode or "PH-101").strip().upper()[:24] or "PH-101"
+    lines: list[str] = [
+        f"SAARTHI TUBE Lecture Notes — {payload.title}",
+        f"Channel: {payload.channel} | Video ID: {payload.videoId}",
+        "",
+    ]
+    if payload.tldr:
+        lines.extend(["TL;DR:", payload.tldr, ""])
+    for sec in payload.shortNotes:
+        ts = sec.get("timestamp", "00:00")
+        heading = sec.get("heading", "Section")
+        lines.append(f"[{ts}] {heading}")
+        for b in sec.get("bullets", []):
+            lines.append(f"- {b}")
+        lines.append("")
+    if payload.keyFormulas:
+        lines.append("KEY FORMULAS:")
+        for f in payload.keyFormulas:
+            lines.append(f"- {f.get('name', '')}: {f.get('formula', '')} ({f.get('note', '')})")
+        lines.append("")
+    if payload.examTips:
+        lines.append("PEC EXAM TIPS:")
+        for t in payload.examTips:
+            lines.append(f"- {t}")
+
+    full_text = "\n".join(lines).strip()
+    pages = _split_text_into_pages(full_text, chars_per_page=1800)
+    doc_id = f"yt-doc-{payload.videoId}-{uuid.uuid4().hex[:6]}"
+    safe_title = re.sub(r"[^A-Za-z0-9 _-]+", "", payload.title).strip()[:48] or payload.videoId
+    filename = f"YT - {safe_title}.txt"
+    file_size = format_file_size(len(full_text.encode("utf-8")))
+    now = utc_now_iso()
+
+    with get_connection() as conn:
+        conn.execute(
+            """
+            INSERT INTO documents
+                (id, subject_code, filename, source_type, file_size, page_count, pages_json, active, uploaded_at)
+            VALUES (?, ?, ?, 'personal', ?, ?, ?, 1, ?)
+            """,
+            (
+                doc_id,
+                subject_code,
+                filename,
+                file_size,
+                len(pages),
+                json.dumps(pages, ensure_ascii=False),
+                now,
+            ),
+        )
+        conn.commit()
+        row = conn.execute("SELECT * FROM documents WHERE id = ?", (doc_id,)).fetchone()
+
+    try:
+        index_document_embeddings(doc_id, subject_code, pages)
+    except Exception as exc:
+        print(f"[SAARTHI-TUBE] Embedding index skipped for {doc_id}: {exc}", flush=True)
+
+    return {"saved": True, "document": format_document_meta(row)}
 
 
