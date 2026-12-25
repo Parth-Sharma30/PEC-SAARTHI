@@ -11,28 +11,40 @@
     <link rel="icon" type="image/png" sizes="192x192" href="/icons/icon-192.png" />
     <link rel="apple-touch-icon" href="/icons/icon-192.png" />
     <link rel="manifest" href="/manifest.webmanifest" />
-    <title>PEC-SAARTHI — AI Study Assistant</title>
+    <title>PEC-SAARTHI · AI Study OS &amp; SAARTHI TUBE</title>
     <script>
       (function () {
         try {
           var raw = window.localStorage.getItem('pec_saarthi_v1');
           var theme = 'light';
+          var mood = 'warm';
           if (raw) {
             var parsed = JSON.parse(raw);
             if (parsed && (parsed.theme === 'dark' || parsed.theme === 'light')) {
               theme = parsed.theme;
             }
+            if (
+              parsed &&
+              (parsed.studyMood === 'warm' ||
+                parsed.studyMood === 'creative' ||
+                parsed.studyMood === 'minimal' ||
+                parsed.studyMood === 'astral')
+            ) {
+              mood = parsed.studyMood;
+            }
           }
           document.documentElement.setAttribute('data-theme', theme);
+          document.documentElement.setAttribute('data-mood', mood);
         } catch (e) {
           document.documentElement.setAttribute('data-theme', 'light');
+          document.documentElement.setAttribute('data-mood', 'warm');
         }
       })();
     </script>
     <link rel="preconnect" href="https://fonts.googleapis.com" />
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
     <link
-      href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=JetBrains+Mono:wght@400;500&family=Newsreader:ital,opsz,wght@0,6..72,400;0,6..72,500;0,6..72,600;1,6..72,400&display=swap"
+      href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500&family=Newsreader:ital,opsz,wght@0,6..72,400;0,6..72,500;0,6..72,600;1,6..72,400&display=swap"
       rel="stylesheet"
     />
   </head>

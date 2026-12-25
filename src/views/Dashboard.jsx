@@ -1,38 +1,15 @@
 import { useMemo, useState } from 'react';
-import { AlertTriangle, ArrowRight, Check, ShieldCheck, Sparkles } from 'lucide-react';
+import { AlertTriangle, ArrowRight, Check, ShieldCheck, Sparkles, Youtube } from 'lucide-react';
 import { useApp } from '../context/AppContext';
+import { useToast } from '../context/ToastContext';
 
-const STUDY_MOODS = [
-  {
-    id: 'warm',
-    label: 'Warm',
-    name: 'Terracotta',
-    swatch: '#C2410C',
-    hint: 'Signature paper & charcoal',
-  },
-  {
-    id: 'creative',
-    label: 'Creative',
-    name: 'Plum',
-    swatch: '#8E3B63',
-    hint: 'Editorial plum journal',
-  },
-  {
-    id: 'minimal',
-    label: 'Minimal',
-    name: 'Graphite',
-    swatch: '#52525B',
-    hint: 'Clean monochrome focus',
-  },
-  {
-    id: 'astral',
-    label: 'Astral',
-    name: 'Starlight',
-    swatch: 'linear-gradient(135deg, #0B132B, #8AB4FF)',
-    hint: 'Live night sky & stardust trail',
-    special: true,
-  },
-];
+function getTimeGreeting() {
+  const h = new Date().getHours();
+  if (h < 12) return 'Good morning';
+  if (h < 17) return 'Good afternoon';
+  return 'Good evening';
+}
+
 import { getDefaultSemesterForYear } from '../data/pecStudyData';
 
 const SEM1_PYQ_ALERTS = {
@@ -79,16 +56,11 @@ export default function Dashboard() {
     todayBlocks,
     personalFiles,
     attendance = {},
-    studyMood = 'warm',
-    setStudyMood,
-    astralTrailEnabled = true,
-    toggleAstralTrail,
     toggleBlock,
     openStudyTopic,
     setActiveView,
   } = useApp();
-
-  const activeMoodMeta = STUDY_MOODS.find((m) => m.id === studyMood) || STUDY_MOODS[0];
+  const { showToast } = useToast();
 
   function handleCardSpotlight(e) {
     const rect = e.currentTarget.getBoundingClientRect();
@@ -206,61 +178,89 @@ export default function Dashboard() {
     <div className="animate-fade-up mx-auto max-w-4xl space-y-11 py-6 pb-16">
       {/* 1. Calm Editorial Hero & Quick Study Bar */}
       <section>
-        <h1 className="font-serif text-3xl font-medium tracking-tight text-[var(--text-primary)] sm:text-4xl">
-          Welcome back, {firstName}
+        <div className="inline-flex items-center gap-2 rounded-full border border-[var(--border-subtle)] bg-[var(--bg-card)] px-3 py-1 text-[11.5px] font-medium text-[var(--text-secondary)] shadow-sm">
+          <span className="h-1.5 w-1.5 rounded-full bg-[var(--accent)]" />
+          <span>
+            {profile.year} · {profile.semester || getDefaultSemesterForYear(profile.year)} ·{' '}
+            {profile.branch}
+          </span>
+          <span className="text-[var(--border-strong)]">|</span>
+          <span className="font-mono text-[11px] font-medium text-[var(--text-primary)]">
+            {profile.streakDays}d streak
+          </span>
+        </div>
+
+        <h1 className="mt-3.5 font-serif text-[32px] font-medium leading-[1.12] tracking-tight text-[var(--text-primary)] sm:text-[42px]">
+          {getTimeGreeting()}, {firstName}
         </h1>
-        <p className="mt-2 text-sm text-[var(--text-secondary)]">
-          {profile.year} • {profile.semester || getDefaultSemesterForYear(profile.year)} •{' '}
-          {profile.branch} •{' '}
+        <p className="mt-2 text-[14px] text-[var(--text-secondary)]">
           {daysRemaining === null ? (
             <button
               type="button"
               onClick={() => setActiveView('settings')}
               className="underline decoration-[var(--border-strong)] underline-offset-2 transition-colors hover:text-[var(--accent)] hover:decoration-[var(--accent)]"
             >
-              Set exam date in Settings
+              Set your exam date in Settings
             </button>
           ) : daysRemaining === 0 ? (
-            <span className="font-medium text-[var(--accent)]">Exam today!</span>
+            <span className="font-semibold text-[var(--accent)]">Exam today — stay sharp!</span>
           ) : (
             <>
-              {daysRemaining} {daysRemaining === 1 ? 'day' : 'days'} until {examLabel}
+              <span className="font-mono font-semibold text-[var(--text-primary)]">
+                {daysRemaining}
+              </span>{' '}
+              {daysRemaining === 1 ? 'day' : 'days'} until {examLabel} ·{' '}
+              <span className="font-mono font-semibold text-[var(--text-primary)]">
+                {totalSourcesReady}
+              </span>{' '}
+              study sources grounded in your vault
             </>
-          )}{' '}
-          • {profile.streakDays}-day study streak
+          )}
         </p>
 
         <form
           onSubmit={handleQuickAsk}
-          className="mt-6 flex items-center gap-3 rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-card)] p-2 pl-4 transition-all focus-within:border-[var(--accent)] focus-within:shadow-[0_2px_12px_rgba(194,65,12,0.08)]"
+          className="saarthi-card mt-6 flex items-center gap-2.5 rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-card)] p-2 pl-4 transition-all focus-within:border-[var(--accent)] focus-within:ring-4 focus-within:ring-[var(--accent-soft)]"
         >
+          <Sparkles className="h-4 w-4 shrink-0 text-[var(--accent)]" />
           <input
             type="text"
             value={query}
             onChange={(e) => setQuery(e.target.value)}
             placeholder={quickAskPlaceholder}
-            className="min-w-0 flex-1 bg-transparent text-sm text-[var(--text-primary)] placeholder-[var(--text-muted)] outline-none"
+            className="min-w-0 flex-1 bg-transparent text-[14px] text-[var(--text-primary)] placeholder-[var(--text-muted)] outline-none"
           />
+          <span className="hidden rounded-md border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-1.5 py-0.5 font-mono text-[10px] text-[var(--text-muted)] sm:inline">
+            ↵
+          </span>
           <button
             type="submit"
             disabled={!query.trim()}
-            className="shrink-0 rounded-xl bg-[var(--accent)] px-4 py-2.5 text-sm font-medium text-white transition-colors hover:bg-[var(--accent-hover)] disabled:cursor-not-allowed disabled:opacity-45"
+            className="shrink-0 rounded-xl bg-[var(--accent)] px-4 py-2.5 text-[13.5px] font-semibold text-white shadow-sm transition-all hover:bg-[var(--accent-hover)] disabled:cursor-not-allowed disabled:opacity-45"
           >
             Ask AI
           </button>
         </form>
 
-        <div className="mt-3 flex flex-wrap items-center gap-2">
+        <div className="mt-3.5 flex flex-wrap items-center gap-2">
           {quickSuggestions.map((item) => (
             <button
               key={item.label}
               type="button"
               onClick={() => openStudyTopic(item.subjectCode, item.topic)}
-              className="rounded-full border border-[var(--border-subtle)] bg-transparent px-3 py-1 text-xs font-medium text-[var(--text-secondary)] transition-colors hover:border-[var(--border-strong)] hover:bg-[var(--bg-elevated)] hover:text-[var(--text-primary)]"
+              className="rounded-full border border-[var(--border-subtle)] bg-[var(--bg-card)]/70 px-3 py-1.5 text-[12px] font-medium text-[var(--text-secondary)] transition-all hover:border-[var(--border-strong)] hover:bg-[var(--bg-card)] hover:text-[var(--text-primary)] hover:shadow-sm"
             >
               {item.label}
             </button>
           ))}
+          <button
+            type="button"
+            onClick={() => setActiveView('saarthi-tube')}
+            className="inline-flex items-center gap-1.5 rounded-full border border-red-500/30 bg-red-500/8 px-3 py-1.5 text-[12px] font-semibold text-red-600 transition-all hover:border-red-500/50 hover:bg-red-500/15 dark:text-red-400"
+          >
+            <Youtube className="h-3.5 w-3.5" />
+            Study a YouTube Lecture
+          </button>
         </div>
       </section>
 
@@ -338,106 +338,58 @@ export default function Dashboard() {
         </button>
       )}
 
-      {/* 1.75 Study Mood Selector (Dashboard-only, keeps topbar clean) */}
+      {/* 2. Elevated 3-Column Metrics Strip with Micro Progress Bars */}
       <section
         onMouseMove={handleCardSpotlight}
-        className="saarthi-spotlight flex flex-col gap-3 rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-card)] px-4 py-3.5 transition-colors sm:flex-row sm:items-center sm:justify-between"
-      >
-        <div className="min-w-0">
-          <div className="flex items-center gap-2">
-            <span className="text-[12.5px] font-semibold text-[var(--text-primary)]">
-              Study Mood
-            </span>
-            {studyMood === 'astral' && (
-              <button
-                type="button"
-                onClick={toggleAstralTrail}
-                className={`inline-flex items-center gap-1 rounded-full border px-2 py-0.5 text-[10.5px] font-medium transition-colors ${
-                  astralTrailEnabled
-                    ? 'border-[var(--accent)]/40 bg-[var(--accent-soft)] text-[var(--accent)]'
-                    : 'border-[var(--border-subtle)] bg-[var(--bg-elevated)] text-[var(--text-muted)]'
-                }`}
-              >
-                <Sparkles className="h-2.5 w-2.5" />
-                Stardust: {astralTrailEnabled ? 'ON' : 'OFF'}
-              </button>
-            )}
-          </div>
-          <p className="mt-0.5 text-[11.5px] text-[var(--text-muted)]">
-            {activeMoodMeta.label} · {activeMoodMeta.name} — {activeMoodMeta.hint}
-          </p>
-        </div>
-
-        <div className="flex flex-wrap items-center gap-1.5">
-          {STUDY_MOODS.map((mood) => {
-            const isActive = studyMood === mood.id;
-            return (
-              <button
-                key={mood.id}
-                type="button"
-                onClick={() => setStudyMood(mood.id)}
-                aria-pressed={isActive}
-                className={`inline-flex items-center gap-2 rounded-xl border px-3 py-1.5 text-[12px] transition-all active:scale-[0.98] ${
-                  isActive
-                    ? 'border-[var(--accent)] bg-[var(--accent-soft)] font-medium text-[var(--text-primary)]'
-                    : 'border-[var(--border-subtle)] bg-[var(--bg-app)]/70 text-[var(--text-secondary)] hover:border-[var(--border-strong)] hover:text-[var(--text-primary)]'
-                }`}
-              >
-                <span
-                  aria-hidden="true"
-                  className="h-3 w-3 shrink-0 rounded-[4px] border border-black/15 dark:border-white/20"
-                  style={{ background: mood.swatch }}
-                />
-                <span>
-                  {mood.special ? '✦ ' : ''}
-                  {mood.label}
-                </span>
-              </button>
-            );
-          })}
-        </div>
-      </section>
-
-      {/* 2. Minimalist Hairline-Divided 3-Column Metrics Strip */}
-      <section
-        onMouseMove={handleCardSpotlight}
-        className="saarthi-spotlight grid grid-cols-1 divide-y divide-[var(--border-subtle)] overflow-hidden rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-card)] sm:grid-cols-3 sm:divide-x sm:divide-y-0"
+        className="saarthi-card saarthi-spotlight grid grid-cols-1 divide-y divide-[var(--border-subtle)] overflow-hidden rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-card)] sm:grid-cols-3 sm:divide-x sm:divide-y-0"
       >
         <button
           type="button"
           onClick={() => setActiveView('cgpa-roadmap')}
-          className="p-6 text-left transition-colors hover:bg-[var(--bg-elevated)]/60"
+          className="p-5 text-left transition-colors hover:bg-[var(--bg-elevated)]/60"
         >
-          <p className="text-xs uppercase tracking-wider text-[var(--text-muted)]">
+          <p className="text-[11px] font-semibold uppercase tracking-wider text-[var(--text-muted)]">
             Projected CGPA
           </p>
           <div className="mt-2 flex items-baseline gap-1.5">
-            <span className="font-serif text-3xl font-medium text-[var(--text-primary)]">
-              {profile.currentCgpa.toFixed(1)}
+            <span className="font-serif text-3xl font-medium tabular-nums text-[var(--text-primary)]">
+              {profile.currentCgpa.toFixed(2)}
             </span>
-            <span className="font-serif text-lg text-[var(--text-muted)]">
+            <span className="font-serif text-base tabular-nums text-[var(--text-muted)]">
               / {profile.targetCgpa.toFixed(1)}
             </span>
           </div>
-          <p className="mt-2 text-xs text-[var(--text-secondary)]">
-            Target {profile.targetCgpa.toFixed(1)} • View roadmap →
+          <div className="mt-3 h-1.5 w-full overflow-hidden rounded-full bg-[var(--bg-elevated)]">
+            <div
+              className="h-full rounded-full bg-[var(--accent)] transition-all duration-500"
+              style={{ width: `${Math.min(100, Math.round((profile.currentCgpa / Math.max(profile.targetCgpa, 1)) * 100))}%` }}
+            />
+          </div>
+          <p className="mt-2 text-[11.5px] text-[var(--text-secondary)]">
+            Target {profile.targetCgpa.toFixed(1)} · View roadmap →
           </p>
         </button>
 
         <button
           type="button"
           onClick={() => setActiveView('daily-tracker')}
-          className="p-6 text-left transition-colors hover:bg-[var(--bg-elevated)]/60"
+          className="p-5 text-left transition-colors hover:bg-[var(--bg-elevated)]/60"
         >
-          <p className="text-xs uppercase tracking-wider text-[var(--text-muted)]">
+          <p className="text-[11px] font-semibold uppercase tracking-wider text-[var(--text-muted)]">
             Today&apos;s Plan
           </p>
           <div className="mt-2 flex items-baseline gap-1.5">
-            <span className="font-serif text-3xl font-medium text-[var(--text-primary)]">
+            <span className="font-serif text-3xl font-medium tabular-nums text-[var(--text-primary)]">
               {completionPct}%
             </span>
           </div>
-          <p className="mt-2 text-xs text-[var(--text-secondary)]">
+          <div className="mt-3 h-1.5 w-full overflow-hidden rounded-full bg-[var(--bg-elevated)]">
+            <div
+              className="h-full rounded-full bg-[var(--success)] transition-all duration-500"
+              style={{ width: `${completionPct}%` }}
+            />
+          </div>
+          <p className="mt-2 text-[11.5px] text-[var(--text-secondary)]">
             {completedTasks} of {totalTasks} study blocks done
           </p>
         </button>
@@ -445,18 +397,22 @@ export default function Dashboard() {
         <button
           type="button"
           onClick={() => setActiveView('sources')}
-          className="p-6 text-left transition-colors hover:bg-[var(--bg-elevated)]/60"
+          className="p-5 text-left transition-colors hover:bg-[var(--bg-elevated)]/60"
         >
-          <p className="text-xs uppercase tracking-wider text-[var(--text-muted)]">
-            Study Sources
+          <p className="text-[11px] font-semibold uppercase tracking-wider text-[var(--text-muted)]">
+            RAG Knowledge Vault
           </p>
           <div className="mt-2 flex items-baseline gap-1.5">
-            <span className="font-serif text-3xl font-medium text-[var(--text-primary)]">
+            <span className="font-serif text-3xl font-medium tabular-nums text-[var(--text-primary)]">
               {totalSourcesReady}
             </span>
-            <span className="text-sm text-[var(--text-muted)]">sources</span>
+            <span className="text-xs font-medium text-[var(--text-muted)]">active sources</span>
           </div>
-          <p className="mt-2 text-xs text-[var(--text-secondary)]">
+          <div className="mt-3 flex items-center gap-1.5">
+            <span className="h-1.5 w-1.5 rounded-full bg-[var(--success)]" />
+            <span className="text-[11px] font-medium text-[var(--success)]">Grounded in AI Study Room</span>
+          </div>
+          <p className="mt-1.5 text-[11.5px] text-[var(--text-secondary)]">
             {activeOfficialPacks} PEC {activeOfficialPacks === 1 ? 'pack' : 'packs'} +{' '}
             {personalFiles.length} {personalFiles.length === 1 ? 'upload' : 'uploads'}
           </p>
@@ -495,7 +451,13 @@ export default function Dashboard() {
                 <div className="flex min-w-0 items-start gap-3.5">
                   <button
                     type="button"
-                    onClick={() => toggleBlock(block.id)}
+                    onClick={() => {
+                      toggleBlock(block.id);
+                      showToast(
+                        block.completed ? `Reopened: ${titleText}` : `Completed: ${titleText} (+CGPA)`,
+                        block.completed ? 'info' : 'success'
+                      );
+                    }}
                     aria-label={`Mark ${titleText} as ${
                       block.completed ? 'incomplete' : 'complete'
                     }`}

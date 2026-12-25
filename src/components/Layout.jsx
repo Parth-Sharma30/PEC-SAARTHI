@@ -29,12 +29,23 @@ import {
   CheckCircle2,
   Youtube,
   PlayCircle,
+  Search,
+  Palette,
 } from 'lucide-react';
 import SaarthiLogo from './SaarthiLogo';
 import ExamRadarDrawer from './ExamRadarDrawer';
 import AstralSkyCanvas from './AstralSkyCanvas';
+import CommandPalette from './CommandPalette';
 import { useApp } from '../context/AppContext';
+import { useToast } from '../context/ToastContext';
 import { getDefaultSemesterForYear } from '../data/pecStudyData';
+
+const TOPBAR_MOODS = [
+  { id: 'warm', label: 'Warm', name: 'Terracotta', swatch: '#C2410C' },
+  { id: 'creative', label: 'Creative', name: 'Plum', swatch: '#8E3B63' },
+  { id: 'minimal', label: 'Minimal', name: 'Graphite', swatch: '#52525B' },
+  { id: 'astral', label: 'Astral', name: 'Starlight', swatch: 'linear-gradient(135deg, #0B132B, #8AB4FF)', special: true },
+];
 
 const PRIMARY_NAV = [
   { id: 'dashboard', label: 'Dashboard', icon: LayoutDashboard },
@@ -70,6 +81,10 @@ export default function Layout({ children }) {
     profile,
     theme,
     toggleTheme,
+    studyMood = 'warm',
+    setStudyMood,
+    astralTrailEnabled = true,
+    toggleAstralTrail,
     activeView,
     setActiveView,
     sidebarOpen,
@@ -92,11 +107,37 @@ export default function Layout({ children }) {
     openAuthModal,
     signOut,
   } = useApp();
+  const { showToast } = useToast();
 
   const [trackerOpen, setTrackerOpen] = useState(false);
+  const [moodOpen, setMoodOpen] = useState(false);
+  const [cmdOpen, setCmdOpen] = useState(false);
   const [scrollPct, setScrollPct] = useState(0);
   const popoverRef = useRef(null);
+  const moodRef = useRef(null);
   const mainScrollRef = useRef(null);
+
+  useEffect(() => {
+    function onGlobalKey(e) {
+      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') {
+        e.preventDefault();
+        setCmdOpen((prev) => !prev);
+      }
+    }
+    window.addEventListener('keydown', onGlobalKey);
+    return () => window.removeEventListener('keydown', onGlobalKey);
+  }, []);
+
+  useEffect(() => {
+    if (!moodOpen) return;
+    function handleOutside(e) {
+      if (moodRef.current && !moodRef.current.contains(e.target)) {
+        setMoodOpen(false);
+      }
+    }
+    document.addEventListener('mousedown', handleOutside);
+    return () => document.removeEventListener('mousedown', handleOutside);
+  }, [moodOpen]);
 
   useEffect(() => {
     setScrollPct(0);
@@ -223,16 +264,22 @@ export default function Layout({ children }) {
                     title={item.label}
                     aria-label={item.label}
                     onClick={() => handleNavSelect(item.id)}
-                    className={`group flex w-full items-center rounded-lg py-2 text-[13.5px] transition-colors ${
+                    className={`group relative flex w-full items-center rounded-lg py-2 text-[13.5px] transition-all ${
                       sidebarOpen
                         ? 'gap-2.5 px-2.5'
                         : 'gap-2.5 px-2.5 lg:justify-center lg:gap-0 lg:px-0'
                     } ${
                       isActive
-                        ? 'bg-[var(--accent-soft)] font-medium text-[var(--accent)]'
-                        : 'font-normal text-[var(--text-secondary)] hover:bg-[var(--bg-elevated)] hover:text-[var(--text-primary)]'
+                        ? 'bg-[var(--accent-soft)] font-semibold text-[var(--accent)] shadow-[inset_0_0_0_1px_color-mix(in_srgb,var(--accent)_18%,transparent)]'
+                        : 'font-medium text-[var(--text-secondary)] hover:bg-[var(--bg-elevated)] hover:text-[var(--text-primary)]'
                     }`}
                   >
+                    {isActive && (
+                      <span
+                        aria-hidden="true"
+                        className="absolute left-0 top-1/2 h-4 w-[3px] -translate-y-1/2 rounded-r-full bg-[var(--accent)]"
+                      />
+                    )}
                     <Icon
                       className={`h-4 w-4 shrink-0 transition-colors ${
                         isActive
@@ -241,12 +288,23 @@ export default function Layout({ children }) {
                       }`}
                     />
                     <span
-                      className={`truncate whitespace-nowrap ${
+                      className={`min-w-0 flex-1 truncate whitespace-nowrap text-left ${
                         sidebarOpen ? '' : 'lg:hidden'
                       }`}
                     >
                       {item.label}
                     </span>
+                    {item.badge && sidebarOpen && (
+                      <span
+                        className={`shrink-0 rounded-md px-1.5 py-0.5 font-mono text-[9.5px] font-semibold tracking-wider ${
+                          item.id === 'saarthi-tube'
+                            ? 'bg-red-500/12 text-red-600 dark:text-red-400'
+                            : 'bg-[var(--bg-card)] text-[var(--text-muted)]'
+                        }`}
+                      >
+                        {item.badge}
+                      </span>
+                    )}
                   </button>
                 );
               })}
@@ -410,9 +468,9 @@ export default function Layout({ children }) {
       </aside>
 
       {/* Center Column */}
-      <div className="flex min-w-0 flex-1 flex-col overflow-hidden">
+      <div className="saarthi-canvas-glow flex min-w-0 flex-1 flex-col overflow-hidden">
         {/* Minimal 56px Top Header Bar */}
-        <header className="sticky top-0 z-20 flex h-14 shrink-0 items-center justify-between border-b border-[var(--border-subtle)] bg-[var(--bg-app)]/90 px-4 backdrop-blur-md transition-colors">
+        <header className="sticky top-0 z-20 flex h-14 shrink-0 items-center justify-between border-b border-[var(--border-subtle)] bg-[var(--bg-app)]/85 px-4 backdrop-blur-xl transition-colors">
           {/* Left: Expand toggle (mobile/tablet only when collapsed) + Editorial Breadcrumb */}
           <div className="flex min-w-0 items-center gap-2.5">
             {!sidebarOpen && (
@@ -455,7 +513,7 @@ export default function Layout({ children }) {
                 onClick={() => setActiveView('saarthi-tube')}
                 className={`inline-flex items-center gap-1.5 rounded-lg px-2.5 py-1 transition-all ${
                   activeView === 'saarthi-tube'
-                    ? 'bg-red-600 text-white shadow-sm'
+                    ? 'bg-[#C81E3A] text-white shadow-sm'
                     : 'text-[var(--text-muted)] hover:text-[var(--text-primary)]'
                 }`}
               >
@@ -464,7 +522,7 @@ export default function Layout({ children }) {
               </button>
             </div>
 
-            <div className="hidden min-w-0 items-center gap-1.5 text-[13px] md:flex">
+            <div className="hidden min-w-0 items-center gap-1.5 text-[13px] lg:flex">
               <ChevronRight className="h-3.5 w-3.5 shrink-0 text-[var(--text-muted)]" />
               <span className="truncate font-medium text-[var(--text-primary)]">
                 {currentViewTitle}
@@ -473,7 +531,91 @@ export default function Layout({ children }) {
           </div>
 
           {/* Right: Sleek Compact Controls */}
-          <div className="flex shrink-0 items-center gap-2">
+          <div className="flex shrink-0 items-center gap-1.5 sm:gap-2">
+            {/* Quick Command Palette Trigger (Ctrl+K) */}
+            <button
+              type="button"
+              onClick={() => setCmdOpen(true)}
+              title="Quick Command Palette (Ctrl+K)"
+              aria-label="Quick Command Palette"
+              className="hidden h-8 items-center gap-2 rounded-full border border-[var(--border-subtle)] bg-[var(--bg-card)] px-2.5 text-[12px] text-[var(--text-muted)] transition-colors hover:border-[var(--border-strong)] hover:text-[var(--text-primary)] md:inline-flex"
+            >
+              <Search className="h-3.5 w-3.5" />
+              <span className="hidden xl:inline">Jump...</span>
+              <kbd className="rounded border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-1 py-px font-mono text-[10px]">
+                ⌘K
+              </kbd>
+            </button>
+
+            {/* Study Mood Compact Popover */}
+            <div className="relative" ref={moodRef}>
+              <button
+                type="button"
+                onClick={() => setMoodOpen((v) => !v)}
+                title="Study Mood"
+                aria-label="Switch Study Mood"
+                aria-expanded={moodOpen}
+                className={`flex h-8 w-8 items-center justify-center rounded-full border transition-colors ${
+                  moodOpen
+                    ? 'border-[var(--accent)]/50 bg-[var(--accent-soft)] text-[var(--accent)]'
+                    : 'border-[var(--border-subtle)] bg-[var(--bg-card)] text-[var(--text-secondary)] hover:border-[var(--border-strong)] hover:text-[var(--text-primary)]'
+                }`}
+              >
+                <Palette className="h-3.5 w-3.5" />
+              </button>
+              {moodOpen && (
+                <div className="animate-fade-up absolute right-0 mt-2 w-56 overflow-hidden rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-card)] p-1.5 shadow-[var(--shadow-float)]">
+                  <p className="px-2.5 py-1.5 text-[10.5px] font-semibold uppercase tracking-wider text-[var(--text-muted)]">
+                    Study Mood
+                  </p>
+                  {TOPBAR_MOODS.map((m) => {
+                    const active = studyMood === m.id;
+                    return (
+                      <button
+                        key={m.id}
+                        type="button"
+                        onClick={() => {
+                          setStudyMood(m.id);
+                          showToast(`Study Mood: ${m.label} · ${m.name}`, 'info');
+                          setMoodOpen(false);
+                        }}
+                        className={`flex w-full items-center justify-between rounded-lg px-2.5 py-2 text-[12.5px] transition-colors ${
+                          active
+                            ? 'bg-[var(--accent-soft)] font-medium text-[var(--text-primary)]'
+                            : 'text-[var(--text-secondary)] hover:bg-[var(--bg-elevated)] hover:text-[var(--text-primary)]'
+                        }`}
+                      >
+                        <span className="flex items-center gap-2">
+                          <span
+                            className="h-3 w-3 rounded-[4px] border border-black/15 dark:border-white/20"
+                            style={{ background: m.swatch }}
+                          />
+                          <span>
+                            {m.special ? '✦ ' : ''}
+                            {m.label} · {m.name}
+                          </span>
+                        </span>
+                        {active && <Check className="h-3.5 w-3.5 text-[var(--accent)]" />}
+                      </button>
+                    );
+                  })}
+                  {studyMood === 'astral' && (
+                    <div className="mt-1 border-t border-[var(--border-subtle)] pt-1">
+                      <button
+                        type="button"
+                        onClick={toggleAstralTrail}
+                        className="flex w-full items-center justify-between rounded-lg px-2.5 py-1.5 text-[11.5px] text-[var(--text-secondary)] hover:bg-[var(--bg-elevated)]"
+                      >
+                        <span>Stardust Trail</span>
+                        <span className="font-mono text-[10.5px] font-semibold text-[var(--accent)]">
+                          {astralTrailEnabled ? 'ON' : 'OFF'}
+                        </span>
+                      </button>
+                    </div>
+                  )}
+                </div>
+              )}
+            </div>
             {/* Daily Tracker Pill + Popover */}
             <div className="relative" ref={popoverRef}>
               <button
@@ -669,7 +811,7 @@ export default function Layout({ children }) {
           {[
             { id: 'dashboard', label: 'Home', icon: LayoutDashboard },
             { id: 'study-room', label: 'AI Room', icon: Sparkles },
-            { id: 'group-study', label: 'Group', icon: Users },
+            { id: 'saarthi-tube', label: 'Tube', icon: PlayCircle },
             { id: 'cgpa-roadmap', label: 'SGPA', icon: TrendingUp },
           ].map((item) => {
             const Icon = item.icon;
@@ -681,7 +823,9 @@ export default function Layout({ children }) {
                 onClick={() => setActiveView(item.id)}
                 className={`flex flex-col items-center justify-center gap-0.5 rounded-lg py-1.5 text-[10.5px] font-medium transition-colors ${
                   isActive
-                    ? 'text-[var(--accent)]'
+                    ? item.id === 'saarthi-tube'
+                      ? 'text-[#C81E3A]'
+                      : 'text-[var(--accent)]'
                     : 'text-[var(--text-muted)] hover:text-[var(--text-primary)]'
                 }`}
               >
@@ -695,7 +839,7 @@ export default function Layout({ children }) {
             onClick={toggleSidebar}
             aria-label="Open more navigation options"
             className={`flex flex-col items-center justify-center gap-0.5 rounded-lg py-1.5 text-[10.5px] font-medium transition-colors ${
-              sidebarOpen || ['daily-tracker', 'pyq-bank', 'sources', 'settings'].includes(activeView)
+              sidebarOpen || ['group-study', 'daily-tracker', 'pyq-bank', 'sources', 'settings'].includes(activeView)
                 ? 'text-[var(--accent)]'
                 : 'text-[var(--text-muted)] hover:text-[var(--text-primary)]'
             }`}
@@ -767,6 +911,7 @@ export default function Layout({ children }) {
         </div>
       </aside>
       </div>
+      <CommandPalette open={cmdOpen} onClose={() => setCmdOpen(false)} />
     </>
   );
 }

@@ -1,5 +1,6 @@
 import { lazy, Suspense } from 'react';
 import { AppProvider, useApp } from './context/AppContext';
+import { ToastProvider } from './context/ToastContext';
 import Layout from './components/Layout';
 import OnboardingWizard from './components/OnboardingWizard';
 import AuthModal from './components/AuthModal';
@@ -83,7 +84,9 @@ function AppShell() {
 export default function App() {
   return (
     <AppProvider>
-      <AppShell />
+      <ToastProvider>
+        <AppShell />
+      </ToastProvider>
     </AppProvider>
   );
 }

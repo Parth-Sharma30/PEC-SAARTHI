@@ -1,6 +1,7 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import {
   checkHealth,
+  fetchDocuments,
   uploadDocument,
   toggleDocument,
   deleteDocument,
@@ -20,6 +21,7 @@ const STORAGE_KEY = 'pec_saarthi_v1';
 const VALID_VIEWS = new Set([
   'dashboard',
   'study-room',
+  'saarthi-tube',
   'group-study',
   'cgpa-roadmap',
   'daily-tracker',
@@ -590,6 +592,38 @@ export function AppProvider({ children }) {
     }));
   }, []);
 
+  const refreshDocuments = useCallback(async () => {
+    try {
+      const remoteDocs = await fetchDocuments();
+      if (!Array.isArray(remoteDocs)) return [];
+      const normalized = remoteDocs
+        .filter((d) => d && typeof d.id === 'string' && typeof d.name === 'string')
+        .map((d) => ({
+          id: d.id,
+          name: d.name,
+          pages: Number(d.pages) || 1,
+          subjectCode: d.subjectCode || d.subject_code || 'GENERAL',
+          size: d.size || '12 KB',
+          uploadedAt: d.uploadedAt || d.uploaded_at || new Date().toISOString().slice(0, 10),
+          indexed: true,
+          active: d.active !== undefined ? Boolean(d.active) : true,
+        }));
+      setState((prev) => {
+        const remoteIds = new Set(normalized.map((d) => d.id));
+        const localOnly = (prev.personalFiles || []).filter(
+          (f) => !remoteIds.has(f.id) && !String(f.id).startsWith('doc-') && !String(f.id).startsWith('yt-')
+        );
+        return {
+          ...prev,
+          personalFiles: [...normalized, ...localOnly],
+        };
+      });
+      return normalized;
+    } catch {
+      return [];
+    }
+  }, []);
+
   useEffect(() => {
     let active = true;
     checkHealth()
@@ -602,6 +636,9 @@ export function AppProvider({ children }) {
         };
         backendOnlineRef.current = nextStatus.online;
         setBackendStatus(nextStatus);
+        if (nextStatus.online) {
+          refreshDocuments();
+        }
       })
       .catch(() => {
         if (!active) return;
@@ -611,7 +648,7 @@ export function AppProvider({ children }) {
     return () => {
       active = false;
     };
-  }, []);
+  }, [refreshDocuments]);
 
   const clearPendingRoomCode = useCallback(() => {
     setPendingRoomCode(null);
@@ -1393,6 +1430,7 @@ export function AppProvider({ children }) {
       toggleBlock,
       addTodayBlock,
       regenerateTodayBlocks,
+      refreshDocuments,
       addPersonalFile,
       togglePersonalFile,
       removePersonalFile,
@@ -1435,6 +1473,7 @@ export function AppProvider({ children }) {
       toggleBlock,
       addTodayBlock,
       regenerateTodayBlocks,
+      refreshDocuments,
       addPersonalFile,
       togglePersonalFile,
       removePersonalFile,

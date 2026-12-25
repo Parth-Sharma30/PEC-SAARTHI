@@ -27,6 +27,7 @@ import {
 } from 'lucide-react';
 import ConceptDiagram from '../components/ConceptDiagram';
 import { useApp } from '../context/AppContext';
+import { useToast } from '../context/ToastContext';
 import {
   analyzeYoutubeVideo,
   askYoutubeVideo,
@@ -78,6 +79,21 @@ function buildEmbedUrl(videoId, startSec = 0) {
 
 export default function SaarthiTube() {
   const { profile, subjects, setActiveView, refreshDocuments } = useApp();
+  const { showToast } = useToast();
+  const [loadingStage, setLoadingStage] = useState(0);
+
+  useEffect(() => {
+    if (!analyzing) {
+      setLoadingStage(0);
+      return undefined;
+    }
+    const timers = [
+      setTimeout(() => setLoadingStage(1), 1200),
+      setTimeout(() => setLoadingStage(2), 2800),
+      setTimeout(() => setLoadingStage(3), 4800),
+    ];
+    return () => timers.forEach(clearTimeout);
+  }, [analyzing]);
 
   const [urlInput, setUrlInput] = useState('');
   const [subjectCode, setSubjectCode] = useState(subjects?.[0]?.code || 'GENERAL');
@@ -252,6 +268,7 @@ export default function SaarthiTube() {
         examTips: pack.examTips || [],
       });
       setSavedVaultMsg(`Synced to PEC-SAARTHI Vault (${targetSub})`);
+      showToast(`Synced lecture notes to PEC-SAARTHI Vault (${targetSub})`, 'success');
       if (typeof refreshDocuments === 'function') {
         refreshDocuments().catch(() => {});
       }
@@ -286,6 +303,7 @@ export default function SaarthiTube() {
     ].join('\n');
     navigator.clipboard?.writeText(md).then(() => {
       setCopiedNotes(true);
+      showToast('Copied Markdown study notes to clipboard', 'success');
       setTimeout(() => setCopiedNotes(false), 2000);
     });
   }
@@ -314,9 +332,9 @@ export default function SaarthiTube() {
   return (
     <div className="mx-auto max-w-[1440px] space-y-4 px-4 py-5 sm:px-6">
       {/* SAARTHI TUBE Header Banner */}
-      <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-card)] px-4 py-3.5 shadow-sm">
+      <div className="saarthi-card flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-card)] px-4 py-3.5">
         <div className="flex items-center gap-3">
-          <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-red-600 text-white shadow-sm">
+          <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-[#C81E3A] text-white shadow-sm">
             <Youtube className="h-5 w-5" />
           </div>
           <div>
@@ -391,7 +409,7 @@ export default function SaarthiTube() {
           <button
             type="submit"
             disabled={analyzing}
-            className="inline-flex shrink-0 items-center justify-center gap-2 rounded-xl bg-red-600 px-5 py-2.5 text-[13px] font-medium text-white transition-colors hover:bg-red-700 disabled:opacity-60"
+            className="inline-flex shrink-0 items-center justify-center gap-2 rounded-xl bg-[#C81E3A] px-5 py-2.5 text-[13px] font-semibold text-white shadow-sm transition-colors hover:bg-[#A8162F] disabled:opacity-60"
           >
             {analyzing ? (
               <>
@@ -645,15 +663,63 @@ export default function SaarthiTube() {
             )}
 
             {analyzing && (
-              <div className="flex h-full min-h-[320px] flex-col items-center justify-center gap-3 text-center">
-                <Loader2 className="h-7 w-7 animate-spin text-red-500" />
-                <div>
-                  <p className="text-[13.5px] font-medium text-[var(--text-primary)]">
-                    Extracting transcript &amp; building study kit...
-                  </p>
-                  <p className="text-[12px] text-[var(--text-muted)]">
-                    Creating timestamped notes, flashcards, quiz &amp; Mermaid diagram
-                  </p>
+              <div className="space-y-4 py-2">
+                <div className="rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-elevated)]/60 p-3.5">
+                  <div className="mb-2.5 flex items-center gap-2 text-[12.5px] font-semibold text-[var(--text-primary)]">
+                    <Loader2 className="h-4 w-4 animate-spin text-[#C81E3A]" />
+                    <span>Building your SAARTHI TUBE Study Kit</span>
+                  </div>
+                  <div className="space-y-2">
+                    {[
+                      'Fetching YouTube captions & lecture timestamps',
+                      'Structuring exam-focused short notes & key formulas',
+                      'Generating flip flashcards, 5-MCQ quiz & Mermaid map',
+                      'Finalizing interactive companion workspace',
+                    ].map((stepLabel, idx) => {
+                      const done = loadingStage > idx;
+                      const active = loadingStage === idx;
+                      return (
+                        <div
+                          key={stepLabel}
+                          className={`flex items-center gap-2 text-[12px] transition-opacity ${
+                            done || active ? 'opacity-100' : 'opacity-45'
+                          }`}
+                        >
+                          <span
+                            className={`flex h-4 w-4 shrink-0 items-center justify-center rounded-full text-[10px] ${
+                              done
+                                ? 'bg-[var(--success)] text-white'
+                                : active
+                                ? 'border border-[#C81E3A] bg-[#C81E3A]/15 text-[#C81E3A]'
+                                : 'border border-[var(--border-strong)]'
+                            }`}
+                          >
+                            {done ? '✓' : idx + 1}
+                          </span>
+                          <span className={active ? 'font-medium text-[var(--text-primary)]' : 'text-[var(--text-secondary)]'}>
+                            {stepLabel}
+                          </span>
+                        </div>
+                      );
+                    })}
+                  </div>
+                </div>
+
+                {/* Shimmer Preview Cards */}
+                <div className="space-y-3">
+                  {[1, 2, 3].map((n) => (
+                    <div
+                      key={n}
+                      className="space-y-2 rounded-xl border border-[var(--border-subtle)] p-3.5"
+                    >
+                      <div className="flex items-center justify-between">
+                        <div className="animate-shimmer h-3.5 w-2/5 rounded-md" />
+                        <div className="animate-shimmer h-5 w-12 rounded-md" />
+                      </div>
+                      <div className="animate-shimmer h-2.5 w-full rounded-md" />
+                      <div className="animate-shimmer h-2.5 w-4/5 rounded-md" />
+                    </div>
+                  ))}
                 </div>
               </div>
             )}

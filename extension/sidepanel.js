@@ -366,4 +366,14 @@ chatForm.addEventListener('submit', async (e) => {
   renderActiveTab();
 });
 
+chrome.tabs.onActivated.addListener(() => {
+  detectActiveYouTubeTab();
+});
+
+chrome.tabs.onUpdated.addListener((tabId, changeInfo, tab) => {
+  if (tab.active && (changeInfo.url || changeInfo.status === 'complete')) {
+    detectActiveYouTubeTab();
+  }
+});
+
 detectActiveYouTubeTab();
