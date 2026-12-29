@@ -12,10 +12,12 @@ import secrets
 import smtplib
 import sqlite3
 import ssl
+import threading
 import time
 import urllib.error
 import urllib.request
 import uuid
+from collections import defaultdict
 from contextlib import asynccontextmanager
 from datetime import datetime, timedelta, timezone
 from email.message import EmailMessage
@@ -55,6 +57,7 @@ from database import (
     format_document_meta,
     format_profile_row,
     format_user_row,
+    get_cached_youtube_note,
     get_community_note,
     get_connection,
     get_db_engine_name,
@@ -74,7 +77,7 @@ from database import (
 from pdf_parser import _split_text_into_pages, extract_pages, format_file_size
 from rag_engine import EMBED_MODEL, index_document_embeddings
 from seed_data import seed_if_empty
-from youtube_engine import analyze_youtube_video, ask_youtube_video
+from youtube_engine import analyze_youtube_video, ask_youtube_video, extract_youtube_id
 
 load_dotenv(BACKEND_DIR / ".env")
 
@@ -103,6 +106,59 @@ app.add_middleware(
 
 
 MAX_IMAGE_BYTES = 5 * 1024 * 1024  # 5 MB
+
+# Sliding-window per-client rate limiter for AI endpoints (protects Gemini quota)
+_RATE_LOCK = threading.Lock()
+_RATE_BUCKETS: dict[str, list[float]] = defaultdict(list)
+
+
+def _client_rate_key(request: Optional[Request], bucket: str) -> str:
+    if request is None:
+        return f"{bucket}:local"
+    fwd = (request.headers.get("x-forwarded-for") or "").split(",")[0].strip()
+    host = fwd or (request.client.host if request.client else "unknown")
+    return f"{bucket}:{host}"
+
+
+def _enforce_rate_limit(
+    request: Optional[Request],
+    bucket: str,
+    max_requests: int = 30,
+    window_seconds: int = 600,
+) -> None:
+    now = time.time()
+    cutoff = now - window_seconds
+    key = _client_rate_key(request, bucket)
+    with _RATE_LOCK:
+        hits = [ts for ts in _RATE_BUCKETS[key] if ts > cutoff]
+        if len(hits) >= max_requests:
+            retry_after = max(1, int(window_seconds - (now - hits[0])))
+            _RATE_BUCKETS[key] = hits
+            raise HTTPException(
+                status_code=429,
+                detail=f"AI rate limit reached ({max_requests} requests per {window_seconds // 60} min). Please retry in {retry_after}s.",
+                headers={"Retry-After": str(retry_after)},
+            )
+        hits.append(now)
+        _RATE_BUCKETS[key] = hits
+
+
+def _estimate_pack_tokens(pack: dict[str, Any]) -> int:
+    """Rough token estimate (~4 chars/token) for transparent usage display."""
+    try:
+        serialized = json.dumps(
+            {
+                "tldr": pack.get("tldr", ""),
+                "shortNotes": pack.get("shortNotes", []),
+                "flashcards": pack.get("flashcards", []),
+                "quiz": pack.get("quiz", []),
+                "transcriptPreview": pack.get("transcriptPreview", ""),
+            },
+            ensure_ascii=False,
+        )
+        return max(450, int(len(serialized) / 4) + 850)
+    except Exception:
+        return 1800
 
 
 def _is_gemini_configured() -> bool:
@@ -1125,6 +1181,7 @@ def auth_me(authorization: Optional[str] = Header(default=None)) -> dict[str, An
 # ==================== AI Engine Endpoints (Gemini 3.1 Flash Lite) ====================
 @app.post("/api/ai/explain")
 async def ai_explain(
+    request: Request,
     subject_code: str = Form("PH-101"),
     topic: str = Form(""),
     query: str = Form(...),
@@ -1134,6 +1191,7 @@ async def ai_explain(
     enrolled_subjects: str = Form("[]"),
     image: Optional[UploadFile] = File(None),
 ) -> dict[str, Any]:
+    _enforce_rate_limit(request, "ai_explain", max_requests=40, window_seconds=600)
     img_bytes: Optional[bytes] = None
     img_mime: Optional[str] = None
     img_name: Optional[str] = None
@@ -1178,7 +1236,8 @@ async def ai_explain(
 
 
 @app.post("/api/ai/quiz")
-def ai_quiz(payload: QuizRequest) -> dict[str, Any]:
+def ai_quiz(payload: QuizRequest, request: Request) -> dict[str, Any]:
+    _enforce_rate_limit(request, "ai_gen", max_requests=30, window_seconds=600)
     return generate_quiz(
         subject_code=payload.subject_code,
         topic=payload.topic,
@@ -1189,7 +1248,8 @@ def ai_quiz(payload: QuizRequest) -> dict[str, Any]:
 
 
 @app.post("/api/ai/flashcards")
-def ai_flashcards(payload: FlashcardsRequest) -> dict[str, Any]:
+def ai_flashcards(payload: FlashcardsRequest, request: Request) -> dict[str, Any]:
+    _enforce_rate_limit(request, "ai_gen", max_requests=30, window_seconds=600)
     return generate_flashcards(
         subject_code=payload.subject_code,
         topic=payload.topic,
@@ -1200,7 +1260,8 @@ def ai_flashcards(payload: FlashcardsRequest) -> dict[str, Any]:
 
 
 @app.post("/api/ai/cheatsheet")
-def ai_cheatsheet(payload: CheatSheetRequest) -> dict[str, Any]:
+def ai_cheatsheet(payload: CheatSheetRequest, request: Request) -> dict[str, Any]:
+    _enforce_rate_limit(request, "ai_gen", max_requests=30, window_seconds=600)
     return generate_cheatsheet(
         subject_code=payload.subject_code,
         topic=payload.topic,
@@ -1210,7 +1271,8 @@ def ai_cheatsheet(payload: CheatSheetRequest) -> dict[str, Any]:
 
 
 @app.post("/api/ai/solve-board")
-def ai_solve_board(payload: SolveBoardRequest) -> dict[str, Any]:
+def ai_solve_board(payload: SolveBoardRequest, request: Request) -> dict[str, Any]:
+    _enforce_rate_limit(request, "ai_gen", max_requests=30, window_seconds=600)
     return solve_whiteboard(
         subject_code=payload.subject_code,
         room_name=payload.room_name,
@@ -1222,7 +1284,8 @@ def ai_solve_board(payload: SolveBoardRequest) -> dict[str, Any]:
 
 
 @app.post("/api/ai/timetable")
-def ai_timetable(payload: TimetableRequest) -> dict[str, Any]:
+def ai_timetable(payload: TimetableRequest, request: Request) -> dict[str, Any]:
+    _enforce_rate_limit(request, "ai_gen", max_requests=30, window_seconds=600)
     return generate_timetable(
         subjects=payload.subjects,
         exams=payload.exams,
@@ -1233,7 +1296,8 @@ def ai_timetable(payload: TimetableRequest) -> dict[str, Any]:
 
 
 @app.post("/api/ai/mock-questions")
-def ai_mock_questions(payload: MockQuestionsRequest) -> dict[str, Any]:
+def ai_mock_questions(payload: MockQuestionsRequest, request: Request) -> dict[str, Any]:
+    _enforce_rate_limit(request, "ai_gen", max_requests=30, window_seconds=600)
     return generate_mock_questions(
         subject_code=payload.subject_code,
         subject_name=payload.subject_name,
@@ -1245,6 +1309,7 @@ def ai_mock_questions(payload: MockQuestionsRequest) -> dict[str, Any]:
 
 @app.post("/api/ai/evaluate-answer")
 async def ai_evaluate_answer(request: Request) -> dict[str, Any]:
+    _enforce_rate_limit(request, "ai_gen", max_requests=30, window_seconds=600)
     content_type = (request.headers.get("content-type") or "").lower()
     subject_code = "PH-101"
     question = ""
@@ -1481,11 +1546,26 @@ def _optional_user_id(request: Request) -> str:
 
 @app.post("/api/youtube/analyze")
 def youtube_analyze(payload: YouTubeAnalyzeRequest, request: Request) -> dict[str, Any]:
+    subject_code = (payload.subjectCode or "GENERAL").strip().upper()
+    video_id = extract_youtube_id(payload.url)
+
+    # Video-level DB cache: serve instant 0-token cached pack unless custom transcript is pasted
+    if video_id and not (payload.transcript or "").strip():
+        cached_row = get_cached_youtube_note(video_id=video_id, subject_code=subject_code)
+        if cached_row and isinstance(cached_row.get("summary"), dict) and cached_row["summary"].get("shortNotes"):
+            cached_pack = dict(cached_row["summary"])
+            cached_pack["noteId"] = cached_row["id"]
+            cached_pack["cached"] = True
+            cached_pack["estimatedTokens"] = 0
+            cached_pack["modelName"] = get_gemini_model()
+            return cached_pack
+
+    _enforce_rate_limit(request, "yt_analyze", max_requests=20, window_seconds=600)
     try:
         pack = analyze_youtube_video(
             url_or_id=payload.url,
             transcript_override=payload.transcript,
-            subject_code=(payload.subjectCode or "GENERAL").strip().upper(),
+            subject_code=subject_code,
             student_year=payload.studentYear or "1st Year",
             student_branch=payload.studentBranch or "CSE",
             title_override=payload.title or "",
@@ -1493,6 +1573,10 @@ def youtube_analyze(payload: YouTubeAnalyzeRequest, request: Request) -> dict[st
         )
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc))
+
+    pack["cached"] = False
+    pack["estimatedTokens"] = _estimate_pack_tokens(pack)
+    pack["modelName"] = get_gemini_model()
 
     user_id = _optional_user_id(request)
     note_id = f"yt-{pack['videoId']}-{user_id[:8] if user_id else 'pub'}"
@@ -1503,7 +1587,7 @@ def youtube_analyze(payload: YouTubeAnalyzeRequest, request: Request) -> dict[st
             video_url=pack["videoUrl"],
             title=pack["title"],
             channel=pack["channel"],
-            subject_code=(payload.subjectCode or "GENERAL").strip().upper(),
+            subject_code=subject_code,
             transcript_source=pack.get("transcriptSource", "youtube"),
             summary_payload=pack,
             user_id=user_id,
@@ -1515,7 +1599,8 @@ def youtube_analyze(payload: YouTubeAnalyzeRequest, request: Request) -> dict[st
 
 
 @app.post("/api/youtube/chat")
-def youtube_chat(payload: YouTubeChatRequest) -> dict[str, Any]:
+def youtube_chat(payload: YouTubeChatRequest, request: Request) -> dict[str, Any]:
+    _enforce_rate_limit(request, "yt_chat", max_requests=40, window_seconds=600)
     return ask_youtube_video(
         video_id=payload.videoId.strip(),
         title=payload.title.strip() or "YouTube Lecture",

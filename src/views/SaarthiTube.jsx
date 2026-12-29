@@ -772,8 +772,9 @@ export default function SaarthiTube() {
                     <h2 className="break-words font-serif text-[17px] font-semibold leading-snug text-[var(--text-primary)]">
                       {pack.title}
                     </h2>
-                    <p className="mt-0.5 text-[12px] text-[var(--text-muted)]">
-                      {pack.channel} ·{' '}
+                    <div className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-1 text-[12px] text-[var(--text-muted)]">
+                      <span>{pack.channel}</span>
+                      <span>·</span>
                       <span
                         className={
                           pack.transcriptUsed
@@ -783,7 +784,16 @@ export default function SaarthiTube() {
                       >
                         {pack.transcriptUsed ? 'Transcript Grounded' : 'Topic-Guided Study Pack'}
                       </span>
-                    </p>
+                      {pack.cached ? (
+                        <span className="inline-flex items-center gap-1 rounded-full bg-emerald-500/10 px-2 py-0.5 text-[11px] font-medium text-emerald-600 dark:text-emerald-400">
+                          ⚡ Instant DB Cache · 0 tokens
+                        </span>
+                      ) : pack.estimatedTokens > 0 ? (
+                        <span className="inline-flex items-center gap-1 rounded-full bg-[var(--bg-sidebar)] px-2 py-0.5 font-mono text-[11px] text-[var(--text-secondary)]">
+                          ~{(pack.estimatedTokens / 1000).toFixed(1)}k tokens · Gemini Flash
+                        </span>
+                      ) : null}
+                    </div>
                   </div>
 
                   <div className="flex flex-wrap items-center gap-2">

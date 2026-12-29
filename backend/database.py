@@ -814,6 +814,36 @@ def get_youtube_note(note_id: str) -> dict[str, Any] | None:
     return format_youtube_note_row(row) if row else None
 
 
+def get_cached_youtube_note(video_id: str, subject_code: str = "GENERAL") -> dict[str, Any] | None:
+    """Return the most recent cached study pack for a YouTube video_id (video-level DB cache)."""
+    vid = (video_id or "").strip()
+    if not vid:
+        return None
+    subj = (subject_code or "GENERAL").strip().upper()
+    with get_connection() as conn:
+        row = conn.execute(
+            """
+            SELECT * FROM youtube_notes
+            WHERE video_id = ? AND subject_code = ?
+            ORDER BY created_at DESC
+            LIMIT 1
+            """,
+            (vid, subj),
+        ).fetchone()
+        if not row:
+            row = conn.execute(
+                """
+                SELECT * FROM youtube_notes
+                WHERE video_id = ?
+                ORDER BY created_at DESC
+                LIMIT 1
+                """,
+                (vid,),
+            ).fetchone()
+    return format_youtube_note_row(row) if row else None
+
+
+
 def _migrate_users_email_verified(conn: Any) -> None:
     """Safely add email_verified column on existing SQLite or PostgreSQL databases."""
     if is_postgres():

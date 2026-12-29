@@ -18,15 +18,15 @@
 
 PEC-SAARTHI is **live in production**, backed by **Neon PostgreSQL** and **real 6-digit Email OTP verification**:
 
-- **Frontend PWA:** `pec-saarthi.onrender.com`
+- **Frontend PWA:** [https://pec-saarthi.onrender.com](https://pec-saarthi.onrender.com)
 - **Backend API:** [https://pec-saarthi-api.onrender.com](https://pec-saarthi-api.onrender.com) *(check `/api/health` for live `"database": "postgresql"`, `"email_otp_configured": true`, and `"documents_count": 198`, and `/docs` for interactive Swagger API docs)*
 
 ### Quick 5-Step Demo Flow
 1. **Create a Verified Account with Real Email OTP:** Click **Create Account** → enter your email and a strong password (live 5-segment strength meter) → receive a **real 6-digit PEC-SAARTHI OTP** in your inbox within seconds → verify and sign in.
-2. **Switch to SAARTHI TUBE (1-Click Topbar Switcher):** Click **`▶ SAARTHI TUBE`** in the top bar → paste any YouTube lecture URL (or click a sample PEC lecture) → get **clickable `[MM:SS]` timestamped short notes**, **flip flashcards**, **5-question MCQ quiz**, **Mermaid diagram**, and **Ask-the-Video AI chat** → click **Sync to PEC-SAARTHI Vault** to save directly into your RAG vault *(or load `extension/` in Chrome to pin it beside YouTube as a real Side Panel!)*.
+2. **Switch to SAARTHI TUBE (1-Click Topbar Switcher):** Click **`▶ SAARTHI TUBE`** in the top bar → paste any YouTube lecture URL (or click a dynamic per-semester PEC lecture pill) → get **clickable `[MM:SS]` timestamped short notes**, **flip flashcards**, **5-question MCQ quiz**, **Mermaid diagram**, **video-level DB caching (`⚡ Instant DB Cache · 0 tokens`)**, and **Ask-the-Video AI chat** → click **Sync to PEC-SAARTHI Vault** to save directly into your RAG vault *(or load `extension/` in Chrome to pin it beside YouTube as a real Side Panel!)*.
 3. **Ask a Syllabus Question + Technical Diagram:** Switch back to **PEC-SAARTHI** → open **AI Study Room** → ask *"Explain Maxwell's displacement current with a diagram"* or *"How does a B-Tree split work?"* → inspect the **grounded syllabus citation**, **theme-aware Mermaid.js SVG diagram** (zoom, copy, 1-click SVG download), and test **Listen Aloud** (live 5-bar sound-wave equalizer).
 4. **Collaborate on the Excalidraw-Style Whiteboard:** Open **Group Study** → toggle **Fullscreen**, draw shapes/arrows/text or sketch an equation → click **Ask @Saarthi AI** to let Gemini Vision solve directly from your whiteboard snapshot.
-5. **Switch Study Moods:** On the **Dashboard**, switch between **Warm · Terracotta**, **Creative · Plum**, **Minimal · Graphite**, and **✦ Astral · Starlight** (live parallax starfield sky + toggleable stardust comet cursor trail).
+5. **Switch Study Moods & `Ctrl+K` Command Palette:** Use the **Topbar Palette Popover** to switch between **Warm · Terracotta**, **Creative · Plum**, **Minimal · Graphite**, and **✦ Astral · Starlight** (live parallax starfield sky + toggleable stardust comet cursor trail), or press **`Ctrl+K` / `⌘K`** anywhere to jump across views and subjects instantly.
 
 ---
 
