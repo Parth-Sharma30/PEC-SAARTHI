@@ -306,6 +306,48 @@ def _normalize_study_pack(
     }
 
 
+_ACADEMIC_OVERRIDE_RE = re.compile(
+    r"\b(lecture|tutorial|course|explained|physics|math|mathematics|calculus|algebra|algorithm|data structure|"
+    r"engineering|theorem|programming|coding|python|c\+\+|java|circuit|quantum|mechanics|chemistry|biology|"
+    r"thermodynamics|nptel|mit|stanford|gate|jee|exam|syllabus|chapter|lesson|class|fourier|signal|acoustics|"
+    r"machine learning|neural network|database|sql|operating system|compiler|history|economics)\b",
+    re.IGNORECASE,
+)
+
+_NON_EDU_CHANNEL_RE = re.compile(
+    r"(-\s*topic$|\b(t-series|sony music|zee music|yrf|tips official|saregama|vevo|coke studio|"
+    r"speed records|desi melodies|universal music|warner music|atlantic records)\b)",
+    re.IGNORECASE,
+)
+
+_NON_EDU_TITLE_RE = re.compile(
+    r"\b(official music video|official video|official audio|lyrical video|full song|audio song|video song|"
+    r"qawwali|ghazal|remix|mashup|lofi|lo-fi|jukebox|unplugged|karaoke|cover song|ringtone|"
+    r"official trailer|movie trailer|teaser|stand-up comedy|standup comedy|prank|roast|gameplay|"
+    r"funny moments|daily vlog|unboxing|music video)\b",
+    re.IGNORECASE,
+)
+
+
+def _detect_non_educational_video(title: str, channel: str) -> str:
+    """Zero-token metadata guardrail: reject obvious music/entertainment videos before calling Gemini."""
+    t = (title or "").strip()
+    c = (channel or "").strip()
+    if _ACADEMIC_OVERRIDE_RE.search(t):
+        return ""
+    if _NON_EDU_CHANNEL_RE.search(c):
+        return (
+            f'"{t or "This video"}" appears to be a music/entertainment track ({c}), not an academic lecture. '
+            "SAARTHI TUBE is built for study lectures, tutorials, and exam prep — please paste a study video URL!"
+        )
+    if _NON_EDU_TITLE_RE.search(t):
+        return (
+            f'"{t}" looks like a music or entertainment video rather than a study lecture. '
+            "Please paste an academic lecture, tutorial, or engineering explainer URL."
+        )
+    return ""
+
+
 def analyze_youtube_video(
     url_or_id: str,
     transcript_override: str = "",
@@ -324,6 +366,10 @@ def analyze_youtube_video(
         meta["title"] = title_override.strip()
     if channel_override.strip():
         meta["channel"] = channel_override.strip()
+
+    blocked_reason = _detect_non_educational_video(meta.get("title", ""), meta.get("channel", ""))
+    if blocked_reason:
+        raise ValueError(blocked_reason)
 
     clean_override = (transcript_override or "").strip()
     if clean_override:
@@ -355,7 +401,9 @@ def analyze_youtube_video(
     prompt = f"""{persona}
 
 TASK: You are **SAARTHI TUBE**, the YouTube Study Companion for PEC-SAARTHI.
-Convert this YouTube study lecture into a high-yield, exam-ready study pack.
+First check if this video is educational/academic (a lecture, tutorial, coding walkthrough, science/math/engineering explainer, or study talk).
+If it is clearly a music track, song, comedy skit, movie trailer, gaming stream, prank, or non-educational entertainment vlog, set "isEducational": false and explain briefly in "nonEducationalReason" (leave notes/flashcards/quiz empty).
+Otherwise, convert this YouTube study lecture into a high-yield, exam-ready study pack.
 
 VIDEO TITLE: {meta['title']}
 CHANNEL: {meta['channel']}
@@ -365,6 +413,8 @@ SUBJECT CODE: {subject_code}
 
 Return ONLY valid JSON with this EXACT schema:
 {{
+  "isEducational": true,
+  "nonEducationalReason": "",
   "tldr": "2 crisp sentences summarizing the core concept taught in this lecture.",
   "shortNotes": [
     {{
@@ -418,6 +468,12 @@ RULES:
 - Keep everything crisp, scannable, and exam-focused for a {student_year} {student_branch} student."""
 
     ai_data, reason = _call_gemini_json_with_reason(prompt, temperature=0.3)
+    if isinstance(ai_data, dict) and ai_data.get("isEducational") is False:
+        reason_text = str(ai_data.get("nonEducationalReason") or "").strip()
+        raise ValueError(
+            reason_text
+            or "This video doesn't look like an educational lecture or tutorial. Please paste a study video URL!"
+        )
     pack = _normalize_study_pack(
         ai_data=ai_data,
         meta=meta,

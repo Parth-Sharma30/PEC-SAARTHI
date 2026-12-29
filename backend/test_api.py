@@ -108,8 +108,31 @@ def test_ai_rate_limiter_enforces_429():
         app_main._RATE_BUCKETS.clear()
 
 
+def test_academic_guardrail_blocks_music_videos():
+    from youtube_engine import _detect_non_educational_video
+
+    blocked = _detect_non_educational_video(
+        "Kali Kali Zulfon Ke Phande Na (Complete Original Version)",
+        "Nusrat Fateh Ali Khan - Topic",
+    )
+    assert blocked, "Music Topic channel should be blocked by academic guardrail"
+
+    blocked_trailer = _detect_non_educational_video(
+        "Avengers Official Trailer 2027",
+        "Marvel Entertainment",
+    )
+    assert blocked_trailer, "Movie trailer should be blocked by academic guardrail"
+
+    allowed = _detect_non_educational_video(
+        "Divergence and curl: The language of Maxwell's equations",
+        "3Blue1Brown",
+    )
+    assert allowed == "", "Real physics lecture must pass academic guardrail"
+
+
 if __name__ == "__main__":
     test_health_and_documents()
     test_youtube_video_level_db_cache()
     test_ai_rate_limiter_enforces_429()
-    print("ALL 3 PEC-SAARTHI BACKEND SMOKE TESTS PASSED!")
+    test_academic_guardrail_blocks_music_videos()
+    print("ALL 4 PEC-SAARTHI BACKEND SMOKE TESTS PASSED!")
