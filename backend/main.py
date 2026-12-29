@@ -1511,6 +1511,7 @@ class YouTubeAnalyzeRequest(BaseModel):
     studentBranch: str = "CSE"
     title: str = ""
     channel: str = ""
+    forceRefresh: bool = False
 
 
 class YouTubeChatRequest(BaseModel):
@@ -1549,8 +1550,8 @@ def youtube_analyze(payload: YouTubeAnalyzeRequest, request: Request) -> dict[st
     subject_code = (payload.subjectCode or "GENERAL").strip().upper()
     video_id = extract_youtube_id(payload.url)
 
-    # Video-level DB cache: serve instant 0-token cached pack unless custom transcript is pasted
-    if video_id and not (payload.transcript or "").strip():
+    # Video-level DB cache: serve instant 0-token cached pack for both Web & Chrome Extension unless forceRefresh
+    if video_id and not payload.forceRefresh:
         cached_row = get_cached_youtube_note(video_id=video_id, subject_code=subject_code)
         if cached_row and isinstance(cached_row.get("summary"), dict) and cached_row["summary"].get("shortNotes"):
             cached_pack = dict(cached_row["summary"])

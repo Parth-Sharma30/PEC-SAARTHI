@@ -162,9 +162,15 @@ async function analyzeCurrentVideo() {
         text: `Ready for "${data.title}". Ask anything about this lecture!`,
       },
     ];
-    groundingBadge.textContent = data.transcriptUsed
+    const baseLabel = data.transcriptUsed
       ? 'Transcript Grounded'
       : 'Topic-Guided Pack';
+    const usageSuffix = data.cached
+      ? ' · ⚡ DB Cache (0 tokens)'
+      : data.estimatedTokens > 0
+        ? ` · ~${(data.estimatedTokens / 1000).toFixed(1)}k tokens`
+        : '';
+    groundingBadge.textContent = `${baseLabel}${usageSuffix}`;
     syncBar.classList.remove('hidden');
     renderActiveTab();
   } catch (err) {

@@ -80,6 +80,20 @@ def test_youtube_video_level_db_cache():
         assert data["estimatedTokens"] == 0
         assert data["title"] == "Maxwell Equations Test Lecture"
 
+        # Chrome extension sends auto-extracted transcript — must STILL hit DB cache unless forceRefresh=True
+        ext_res = client.post(
+            "/api/youtube/analyze",
+            json={
+                "url": sample_pack["videoUrl"],
+                "subjectCode": "GENERAL",
+                "transcript": "[00:05] Divergence measures outward flux...",
+            },
+        )
+        assert ext_res.status_code == 200
+        ext_data = ext_res.json()
+        assert ext_data["cached"] is True
+        assert ext_data["estimatedTokens"] == 0
+
 
 def test_ai_rate_limiter_enforces_429():
     app_main._RATE_BUCKETS.clear()
