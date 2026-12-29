@@ -2065,6 +2065,37 @@ export default function AIStudyRoom() {
           return;
         }
 
+        const isConversationalFallback =
+          !photo &&
+          (/^(hi|hello|hey|namaste|yo|sup|thanks|thank you|ok|okay|hii+)\b/i.test(trimmed) ||
+            /\b(can you help|help me|how to study|where to start|what should i study|teach me|guide me)\b/i.test(
+              trimmed
+            ));
+
+        if (isConversationalFallback) {
+          const pack = getStudyPack(code);
+          const sampleTopics = (pack.pyqs || [])
+            .slice(0, 3)
+            .map((p) => p.shortTopic)
+            .filter(Boolean)
+            .join(', ');
+          const chatFallbackItem = {
+            id: `chat-${Date.now()}`,
+            kind: 'chat',
+            text: `Of course! I can help you with ${code} (${pack.name}). Tell me the exact topic, formula, or numerical you're stuck on — for example: ${
+              sampleTopics || pack.unitLabel
+            }. (Note: Live AI server is currently waking up; retry in a few seconds for full conversational Gemini replies!)`,
+            mode: 'local',
+          };
+          setStream((prev) => {
+            const next = [...prev, chatFallbackItem];
+            streamRef.current = next;
+            return next;
+          });
+          setThinking(false);
+          return;
+        }
+
         const baseExplanation = generateExplanationForQuery(code, trimmed, activeNames);
         const responseData = photo
           ? {
